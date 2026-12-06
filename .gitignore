@@ -93,6 +93,7 @@ nodejs/data/blocklist.json
 # Document files
 *.docx
 *.doc
+Guide_Advice.txt
 !Project summary.docx
 !docs/*.docx
 !docs/*.doc
@@ -144,6 +145,7 @@ Thumbs.db
 *.tmp
 *.bak
 *.pid
+
 
 # Local configuration
 config/local_*.json

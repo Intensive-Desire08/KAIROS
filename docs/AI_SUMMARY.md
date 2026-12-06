@@ -164,15 +164,16 @@ The `KeyGenerator` class provides:
 
 The `Hasher` class provides SHA-256 digest computation via OpenSSL for checksum verification and data integrity.
 
-### RSA-Based Key Exchange (Gateway Layer)
+### Hybrid Key Establishment (V1 Fixed Suite: `KAIROS-HYBRID-01`)
 
-The Gateway specification (documented in `docs/Gateway.docx`) defines **RSA-OAEP** for the session key exchange ceremony:
+The Gateway specification (`docs/Gateway.docx`) adopts **`KAIROS-HYBRID-01`** (a project-defined fixed V1 suite identifier) for session key establishment, superseding earlier RSA-OAEP descriptions:
 
-- **RSA key size:** 2048 bits; padding: OAEP with SHA-256.
-- Each IoT device registers with the gateway, submitting its RSA public key (PEM format).
-- When a session is established, the gateway generates a fresh 32-byte AES-256 session key using the entropy pool (`get_random_bytes(32)` via ffi-napi) and encrypts it separately for each endpoint using their respective RSA public keys.
-- The 12-byte AES-GCM nonce is also sourced from the entropy pool per operation (`get_random_bytes(12)`).
-- The `ActionExecutor.rotateSessionKey()` method re-performs this exchange during key rotation: it draws 32 fresh entropy bytes, RSA-encrypts them for both the source and target device using the Node.js built-in `crypto` module, updates the session table, and delivers the new key via WebSocket notifications.
+- **Classical key agreement:** Ephemeral **X25519** key agreement (fresh ephemeral key pairs generated via the host DRBG).
+- **Post-quantum KEM:** **ML-KEM-768** (NIST FIPS 203) for post-quantum key establishment.
+- **Hybrid KDF & authentication:** X25519 and ML-KEM-768 shared secrets are combined using a standard hybrid KDF/combiner binding the handshake transcript and context. Endpoint authentication and the exact hybrid handshake protocol are an open design decision (TLS 1.3 / PHA remains excluded unless separately approved).
+- **Packet encryption:** **AES-256-GCM** with unique nonces per encryption and separate replay protection. **SHA-256** is used for entropy conditioning/whitening and the tamper-evident DTRE audit ledger (not for encryption).
+- **Rotation & audit:** `ActionExecutor.rotateSessionKey()` is instrumented for median, P95, and P99 rotation latency and per-session overhead against a static-policy baseline. DTRE actions are recorded in a lightweight SHA-256-chained, tamper-evident audit ledger.
+- **Scope & roadmap:** Multi-suite cryptographic agility (e.g., `KAIROS-HYBRID-02` with ChaCha20-Poly1305) is deferred to **V2**; gateway self-protection (DoS/DDoS, auth flooding, resource exhaustion, tampering) is deferred to **End-of-V1**; federated learning is a **V3** possibility only (V1 retains centralized ML with an expanded 12–14-feature vector).
 
 ### Session Key Lifecycle
 
