@@ -28,11 +28,11 @@ def encode_protocol(protocol: str) -> int:
 
 def build_feature_vector(features: ThreatFeatures) -> np.ndarray:
     """
-    Build the canonical 8-element feature vector in FEATURE_ORDER.
+    Build the canonical 12-element feature vector in FEATURE_ORDER.
 
     Per Section 4.4 and Section 5.5:
-      - session_duration and total_packets are used if provided by the Gateway;
-        otherwise default to 0.0.
+      - session_duration, total_packets, and V1 entropy/spread features are used
+        if provided by the Gateway; otherwise default to 0.0 (or 1.0 for ratio).
     """
     row: Dict[str, float] = {
         "data_length": float(features.data_length),
@@ -43,6 +43,12 @@ def build_feature_vector(features: ThreatFeatures) -> np.ndarray:
         "failed_logins": float(features.failed_logins),
         "session_duration": float(getattr(features, "session_duration", 0.0) or 0.0),
         "total_packets": float(getattr(features, "total_packets", 0.0) or 0.0),
+        "packet_size_entropy": float(getattr(features, "packet_size_entropy", 0.0) or 0.0),
+        "port_spread_count": float(getattr(features, "port_spread_count", 0.0) or 0.0),
+        "bidirectional_byte_ratio": float(
+            1.0 if getattr(features, "bidirectional_byte_ratio", None) is None else features.bidirectional_byte_ratio
+        ),
+        "packet_iat_entropy": float(getattr(features, "packet_iat_entropy", 0.0) or 0.0),
     }
     vector = np.array([[row[name] for name in FEATURE_ORDER]], dtype=np.float64)
     return vector

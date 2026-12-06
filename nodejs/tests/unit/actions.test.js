@@ -20,7 +20,7 @@ function makeMockSessionManager(session = baseSessionContext) {
 function makeExecutor(overrides = {}) {
   const sessionManager = overrides.sessionManager || makeMockSessionManager();
   const cryptoEngine = overrides.cryptoEngine || {
-    rsaEncrypt: jest.fn(async (buf) => buf.toString('base64')),
+    hybridEncrypt: jest.fn(async (buf) => buf.toString('base64')),
   };
   const entropyPool = overrides.entropyPool || {
     getRandomBytes: jest.fn(async (n) => require('crypto').randomBytes(n)),
@@ -75,6 +75,23 @@ describe('rotateSessionKey()', () => {
     const executor = makeExecutor({ webSocketServer });
     const result = await executor.rotateSessionKey(baseSessionContext.sessionId);
     expect(result.success).toBe(true);
+  });
+
+  test('records rotation metrics, audit ledger, and enforces replay protection', async () => {
+    const executor = makeExecutor();
+    const result = await executor.rotateSessionKey(baseSessionContext.sessionId);
+    expect(result.success).toBe(true);
+    expect(executor.cryptoEngine.hybridEncrypt).toHaveBeenCalledWith(
+      expect.any(Buffer),
+      expect.anything(),
+      expect.objectContaining({ suite: 'KAIROS-HYBRID-01', nonce: expect.any(String) })
+    );
+    const metrics = executor.getRotationMetrics();
+    expect(metrics.count).toBe(1);
+    expect(metrics.medianMs).toBeGreaterThanOrEqual(0);
+    expect(executor.auditLedger.verify()).toEqual({ valid: true, length: 1 });
+    expect(executor.verifyReplayNonce('abc123')).toBe(true);
+    expect(executor.verifyReplayNonce('abc123')).toBe(false);
   });
 });
 

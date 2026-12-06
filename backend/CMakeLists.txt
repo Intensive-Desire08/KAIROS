@@ -95,6 +95,8 @@ set(SOURCES
     src/entropy/SerialEntropySource.cpp
     src/entropy/OpenSSLEntropySource.cpp
     src/crypto/KeyGenerator.cpp
+    src/crypto/HostDRBG.cpp
+    src/crypto/HybridKEM.cpp
     src/crypto/Encryptor.cpp
     src/crypto/Hasher.cpp
     src/utilities/Helpers.cpp
@@ -114,6 +116,8 @@ set(HEADERS
     src/entropy/SerialEntropySource.h
     src/entropy/OpenSSLEntropySource.h
     src/crypto/KeyGenerator.h
+    src/crypto/HostDRBG.h
+    src/crypto/HybridKEM.h
     src/crypto/Encryptor.h
     src/crypto/Hasher.h
     src/utilities/Helpers.h

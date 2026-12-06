@@ -49,6 +49,10 @@ def clip_to_valid_ranges(df: pd.DataFrame) -> pd.DataFrame:
     clipped["failed_logins"] = clipped["failed_logins"].clip(lower=0)
     clipped["session_duration"] = clipped["session_duration"].clip(0, 3600)
     clipped["total_packets"] = clipped["total_packets"].clip(lower=0)
+    clipped["packet_size_entropy"] = clipped["packet_size_entropy"].clip(0.0, 8.0)
+    clipped["port_spread_count"] = clipped["port_spread_count"].clip(0, 65535)
+    clipped["bidirectional_byte_ratio"] = clipped["bidirectional_byte_ratio"].clip(lower=0.0)
+    clipped["packet_iat_entropy"] = clipped["packet_iat_entropy"].clip(0.0, 8.0)
     return clipped[FEATURE_ORDER]
 
 

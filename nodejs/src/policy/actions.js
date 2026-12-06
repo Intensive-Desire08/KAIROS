@@ -44,7 +44,12 @@
 
 // Require the whole module rather than destructuring (see engine.js for
 // why: it keeps thresholds.reload() and test spies working correctly).
+const crypto = require('crypto');
+const { performance } = require('perf_hooks');
 const thresholds = require('./thresholds');
+const { AuditLedger } = require('./auditLedger');
+
+const HYBRID_SUITE = 'KAIROS-HYBRID-01';
 
 const noopLogger = {
   info: () => {},
@@ -81,6 +86,32 @@ class ActionExecutor {
     this.blocklist = deps.blocklist || null;
     this.rateLimiter = deps.rateLimiter || null;
     this.logger = deps.logger || noopLogger;
+    this.auditLedger = deps.auditLedger || new AuditLedger();
+    this._seenNonces = new Set();
+    this._rotationLatenciesMs = [];
+  }
+
+  verifyReplayNonce(nonce) {
+    if (!nonce || this._seenNonces.has(nonce)) {
+      return false;
+    }
+    this._seenNonces.add(nonce);
+    return true;
+  }
+
+  getRotationMetrics() {
+    const sorted = this._rotationLatenciesMs.slice().sort((a, b) => a - b);
+    const n = sorted.length;
+    if (n === 0) {
+      return { count: 0, medianMs: 0, p95Ms: 0, p99Ms: 0 };
+    }
+    const pct = (p) => sorted[Math.min(n - 1, Math.floor(p * (n - 1)))];
+    return {
+      count: n,
+      medianMs: pct(0.5),
+      p95Ms: pct(0.95),
+      p99Ms: pct(0.99),
+    };
   }
 
   _requireSession(sessionId) {
@@ -95,11 +126,12 @@ class ActionExecutor {
   }
 
   /**
-   * rotateSessionKey() — Section 6.5.
-   * Generates a new session key, RSA-encrypts it for both devices,
-   * updates the session table, and notifies both devices.
+   * rotateSessionKey() — Section 6.5 (V1: KAIROS-HYBRID-01).
+   * Generates a new session key, hybrid-encrypts it (X25519 + ML-KEM-768 + AES-256-GCM)
+   * for both devices with unique nonces, updates the session table, and notifies both devices.
    */
   async rotateSessionKey(sessionId) {
+    const t0 = performance.now();
     let session;
     try {
       session = this._requireSession(sessionId);
@@ -110,6 +142,7 @@ class ActionExecutor {
         error: err.message,
         error_code: 'INVALID_SESSION',
       });
+      this.auditLedger.append('rotate_key_failed', sessionId, { error_code: 'INVALID_SESSION' });
       return { success: false, error: err.message };
     }
 
@@ -117,13 +150,13 @@ class ActionExecutor {
     try {
       newKey = this.entropyPool
         ? await this.entropyPool.getRandomBytes(32)
-        : require('crypto').randomBytes(32); // fallback, Section 10.4-style resilience
+        : crypto.randomBytes(32); // fallback, Section 10.4-style resilience
     } catch (err) {
       // Retry once (Section 6.8)
       try {
         newKey = this.entropyPool
           ? await this.entropyPool.getRandomBytes(32)
-          : require('crypto').randomBytes(32);
+          : crypto.randomBytes(32);
       } catch (err2) {
         jsonLog(this.logger, 'error', 'action_failed', {
           action: 'rotate_key',
@@ -132,28 +165,49 @@ class ActionExecutor {
           error_code: 'ENTROPY_UNAVAILABLE',
           retry_count: 1,
         });
+        this.auditLedger.append('rotate_key_failed', sessionId, { error_code: 'ENTROPY_UNAVAILABLE' });
         return { success: false, error: 'Key generation failed' };
       }
+    }
+
+    const nonce = crypto.randomBytes(12).toString('hex');
+    if (!this.verifyReplayNonce(nonce)) {
+      return { success: false, error: 'Nonce replay detected' };
     }
 
     let encryptedSource;
     let encryptedTarget;
     try {
       encryptedSource = this.cryptoEngine
-        ? await this.cryptoEngine.rsaEncrypt(newKey, session.sourcePublicKey)
+        ? await this.cryptoEngine.hybridEncrypt(newKey, session.sourcePublicKey, {
+            suite: HYBRID_SUITE,
+            nonce,
+          })
         : newKey.toString('base64');
       encryptedTarget = this.cryptoEngine
-        ? await this.cryptoEngine.rsaEncrypt(newKey, session.targetPublicKey)
+        ? await this.cryptoEngine.hybridEncrypt(newKey, session.targetPublicKey, {
+            suite: HYBRID_SUITE,
+            nonce,
+          })
         : newKey.toString('base64');
     } catch (err) {
       jsonLog(this.logger, 'error', 'action_failed', {
         action: 'rotate_key',
         session_id: sessionId,
-        error: 'RSA encryption failed',
-        error_code: 'RSA_ENCRYPTION_FAILED',
+        error: 'Hybrid encryption failed',
+        error_code: 'HYBRID_ENCRYPTION_FAILED',
       });
-      return { success: false, error: 'RSA encryption failed' };
+      this.auditLedger.append('rotate_key_failed', sessionId, { error_code: 'HYBRID_ENCRYPTION_FAILED' });
+      return { success: false, error: 'Hybrid encryption failed' };
     }
+
+    const latencyMs = performance.now() - t0;
+    this._rotationLatenciesMs.push(latencyMs);
+    this.auditLedger.append('rotate_key', sessionId, {
+      suite: HYBRID_SUITE,
+      nonce,
+      latencyMs,
+    });
 
     if (this.sessionManager) {
       this.sessionManager.updateKey(sessionId, newKey);

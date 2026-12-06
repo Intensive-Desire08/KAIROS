@@ -50,6 +50,10 @@ def generate_synthetic_benign(n_samples: int = 50_000, seed: int = RNG_SEED) -> 
     failed_logins = rng.poisson(lam=0.1, size=n_samples).clip(0, 5)
     session_duration = rng.exponential(scale=180, size=n_samples).clip(0, 3600)
     total_packets = (packet_rate * session_duration / 10).clip(0, 100_000)
+    packet_size_entropy = rng.normal(loc=3.2, scale=0.6, size=n_samples).clip(0.0, 8.0)
+    port_spread_count = rng.poisson(lam=2.0, size=n_samples).clip(0, 65535)
+    bidirectional_byte_ratio = rng.lognormal(mean=0.0, sigma=0.4, size=n_samples).clip(0.0, 100.0)
+    packet_iat_entropy = rng.normal(loc=2.5, scale=0.5, size=n_samples).clip(0.0, 8.0)
 
     df = pd.DataFrame(
         {
@@ -61,6 +65,10 @@ def generate_synthetic_benign(n_samples: int = 50_000, seed: int = RNG_SEED) -> 
             "failed_logins": failed_logins,
             "session_duration": session_duration,
             "total_packets": total_packets,
+            "packet_size_entropy": packet_size_entropy,
+            "port_spread_count": port_spread_count,
+            "bidirectional_byte_ratio": bidirectional_byte_ratio,
+            "packet_iat_entropy": packet_iat_entropy,
         }
     )
     return df[FEATURE_ORDER]
@@ -80,6 +88,8 @@ def generate_synthetic_attacks(n_samples: int = 3000, seed: int = RNG_SEED + 1) 
     dos = generate_synthetic_benign(n_each, seed=seed)
     dos["packet_rate"] = rng.uniform(1200, 5000, size=n_each)
     dos["total_packets"] = dos["packet_rate"] * dos["session_duration"] / 10
+    dos["bidirectional_byte_ratio"] = rng.uniform(5.0, 50.0, size=n_each)
+    dos["packet_iat_entropy"] = rng.uniform(0.0, 0.5, size=n_each)
 
     # BRUTE_FORCE: high failed_logins
     brute = generate_synthetic_benign(n_each, seed=seed + 1)
@@ -88,6 +98,7 @@ def generate_synthetic_attacks(n_samples: int = 3000, seed: int = RNG_SEED + 1) 
     # PORT_SCAN: high destination_diversity
     scan = generate_synthetic_benign(n_each, seed=seed + 2)
     scan["destination_diversity"] = rng.integers(51, 200, size=n_each)
+    scan["port_spread_count"] = rng.integers(30, 500, size=n_each)
 
     labels = (["DOS"] * n_each) + (["BRUTE_FORCE"] * n_each) + (["PORT_SCAN"] * n_each)
     df = pd.concat([dos, brute, scan], ignore_index=True)

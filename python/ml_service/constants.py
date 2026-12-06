@@ -37,6 +37,10 @@ FEATURE_ORDER = [
     "failed_logins",
     "session_duration",
     "total_packets",
+    "packet_size_entropy",
+    "port_spread_count",
+    "bidirectional_byte_ratio",
+    "packet_iat_entropy",
 ]
 
 # Default threshold values (overridden by config.json — Section 4.3 / 8.2)

@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "trained_at": "2026-10-13T17:17:07Z",
+  "trained_at": "2026-12-06T13:07:10Z",
   "dataset": "synthetic-benign-dev",
   "features": [
     "data_length",
@@ -10,7 +10,11 @@
     "destination_diversity",
     "failed_logins",
     "session_duration",
-    "total_packets"
+    "total_packets",
+    "packet_size_entropy",
+    "port_spread_count",
+    "bidirectional_byte_ratio",
+    "packet_iat_entropy"
   ],
   "parameters": {
     "n_estimators": 100,
@@ -22,15 +26,15 @@
     "warm_start": false
   },
   "validation": {
-    "false_positive_rate": 0.0449,
+    "false_positive_rate": 0.0385,
     "test_size": 0.2
   },
   "score_calibration": {
-    "score_median": -0.42870594332851186,
-    "score_p01": -0.6849726736448387
+    "score_median": -0.43252418182171526,
+    "score_p01": -0.6302005435677841
   },
   "training_data": {
     "samples": 40000,
-    "features": 8
+    "features": 12
   }
 }
