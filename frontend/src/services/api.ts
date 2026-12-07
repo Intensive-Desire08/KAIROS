@@ -3,11 +3,12 @@ import { mockDashboardSnapshot } from '../mockData';
 import type { DashboardSnapshot } from '../types';
 
 const gatewayClient = axios.create({
-  baseURL: import.meta.env.VITE_GATEWAY_URL || 'http://localhost:8080',
+  baseURL: import.meta.env.VITE_GATEWAY_URL || 'http://localhost:3000',
   timeout: 2000,
 });
 
 const FALLBACK_ENABLED = true;
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
 async function safeGatewayRequest<T>(request: () => Promise<T>): Promise<T> {
   try {
@@ -25,6 +26,10 @@ async function safeGatewayRequest<T>(request: () => Promise<T>): Promise<T> {
 
 export const gatewayApi = {
   async fetchDashboard(): Promise<DashboardSnapshot> {
+    if (USE_MOCK) {
+      return mockDashboardSnapshot;
+    }
+
     return safeGatewayRequest(async () => {
       const [status, health] = await Promise.all([
         gatewayClient.get('/status'),
