@@ -22,9 +22,9 @@ export default function ThreatPosture({ snapshot, threatLevel }: ThreatPosturePr
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <StatusMini label="Gateway" value={snapshot.status.server.running ? 'online' : 'offline'} tone={snapshot.status.server.running ? 'success' : 'danger'} />
-          <StatusMini label="ML model" value={snapshot.status.entropy.initialized ? 'loaded' : 'resting'} tone={snapshot.status.entropy.initialized ? 'success' : 'warning'} />
-          <StatusMini label="Entropy source" value={snapshot.status.entropy.source} tone="info" />
+          <StatusMini label="Gateway" value={snapshot.status.gatewayOnline ? 'online' : 'offline'} tone={snapshot.status.gatewayOnline ? 'success' : 'danger'} />
+          <StatusMini label="ML model" value={snapshot.status.mlStatus} tone={snapshot.status.mlStatus === 'operational' ? 'success' : 'warning'} />
+          <StatusMini label="Entropy source" value={snapshot.status.entropyStatus} tone="info" />
           <StatusMini label="Threat events" value={`${snapshot.events.length}`} tone="warning" />
         </div>
       </div>

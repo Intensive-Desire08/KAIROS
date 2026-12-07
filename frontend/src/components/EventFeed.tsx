@@ -36,7 +36,7 @@ export default function EventFeed({ events }: EventFeedProps) {
                 <span>src: {event.source}</span>
                 <span>dst: {event.target}</span>
                 <span>score: {event.score.toFixed(2)}</span>
-                <span>confidence: {event.confidence.toFixed(2)}</span>
+                {event.confidence === undefined ? null : <span>confidence: {event.confidence.toFixed(2)}</span>}
               </div>
             </motion.div>
           ))}

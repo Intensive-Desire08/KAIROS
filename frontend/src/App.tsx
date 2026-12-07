@@ -19,7 +19,7 @@ const healthColors: Record<ThreatLevel, string> = {
 };
 
 function App() {
-  const { snapshot, error, fetchDashboard } = useDashboardStore();
+  const { snapshot, error, dataMode, offline, fetchDashboard } = useDashboardStore();
 
   useEffect(() => {
     void fetchDashboard();
@@ -50,8 +50,8 @@ function App() {
             <div className={`rounded-full border px-3 py-1 text-xs font-medium ${healthColors[threatLevel]}`}>
               {threatLevel.toUpperCase()} THREAT LEVEL
             </div>
-            <div className="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-300">
-              {snapshot.status.server.running ? 'Gateway online' : 'Gateway offline'}
+            <div className={`rounded-full border px-3 py-1 text-xs ${dataMode === 'mock' ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'}`}>
+              {dataMode === 'live' ? 'Gateway online · live data' : offline ? 'Gateway offline · mock data' : 'Mock data'}
             </div>
           </div>
         </div>
