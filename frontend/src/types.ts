@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 export type ThreatLevel = 'green' | 'yellow' | 'orange' | 'red';
 
 export interface GatewayStatus {
@@ -77,4 +79,59 @@ export interface DashboardSnapshot {
   actions: ActionEntry[];
   topology: { id: string; x: number; y: number; label: string; type: 'gateway' | 'ml' | 'policy' | 'device' | 'sensor'; }[];
   connections: { from: string; to: string; strength: number }[];
+}
+
+export interface MetricCardsProps {
+  snapshot: DashboardSnapshot;
+}
+
+export interface ThreatChartProps {
+  threatHistory: ThreatPoint[];
+}
+
+export interface ThreatPostureProps {
+  snapshot: DashboardSnapshot;
+  threatLevel: ThreatLevel;
+}
+
+export interface EventFeedProps {
+  events: ThreatEvent[];
+}
+
+export interface ActionsPanelProps {
+  actions: ActionEntry[];
+}
+
+export interface SessionTableProps {
+  sessions: SessionEntry[];
+}
+
+export interface TopologyPanelProps {
+  topology: DashboardSnapshot['topology'];
+  connections: DashboardSnapshot['connections'];
+}
+
+export interface DeviceHealthPanelProps {
+  devices: DeviceHealth[];
+}
+
+export type TerminalConsoleProps = Record<string, never>;
+
+export interface PanelProps {
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+}
+
+export interface MetricCardProps {
+  label: string;
+  value: string;
+  detail: string;
+  tone: 'cyan' | 'amber' | 'emerald' | 'purple';
+}
+
+export interface StatusMiniProps {
+  label: string;
+  value: string;
+  tone: 'success' | 'warning' | 'danger' | 'info';
 }
