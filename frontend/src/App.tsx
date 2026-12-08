@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useDashboardStore } from './store/dashboardStore';
 import { useWebSocket } from './hooks/useWebSocket';
 import AttackLabelPie from './components/AttackLabelPie';
@@ -17,7 +18,13 @@ import TopologyPanel from './components/TopologyPanel';
 
 function App() {
   const { snapshot, error, dataMode, offline } = useDashboardStore();
+  const tickKeyLifetimes = useDashboardStore((state) => state.tickKeyLifetimes);
   useWebSocket();
+
+  useEffect(() => {
+    const interval = window.setInterval(tickKeyLifetimes, 1000);
+    return () => window.clearInterval(interval);
+  }, [tickKeyLifetimes]);
 
   return (
     <div className="min-h-screen bg-slate-950 bg-[radial-gradient(circle_at_top,_rgba(14,116,144,0.18),transparent_42%)] text-slate-100">
@@ -64,7 +71,10 @@ function App() {
         </section>
 
         <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-          <EventFeed events={snapshot.events} />
+          <EventFeed
+            events={snapshot.events}
+            mock={dataMode === 'mock' || offline || !snapshot.status.gatewayOnline}
+          />
           <ActionsPanel actions={snapshot.actions} />
         </section>
 

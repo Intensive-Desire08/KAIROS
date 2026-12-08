@@ -1,4 +1,5 @@
 import type {
+  ActionEntry,
   DashboardSnapshot,
   DashboardSummaryData,
   DevicesResponse,
@@ -15,6 +16,7 @@ export function mapGatewayDashboard(
   topologyResponse: TopologyResponse['data'],
   heatmapResponse: HeatmapResponse['data'],
   gatewayOnline: boolean,
+  actions: ActionEntry[] = [],
 ): DashboardSnapshot {
   const sessions = sessionsResponse.map((session) => ({
     sessionId: session.session_id,
@@ -100,7 +102,7 @@ export function mapGatewayDashboard(
     sessions,
     devices,
     heatmap: heatmapResponse,
-    actions: [],
+    actions,
     topology,
     connections: topologyResponse.edges.map((edge) => ({
       from: edge.source,

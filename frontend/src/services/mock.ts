@@ -1,4 +1,5 @@
 import type {
+  ActionEntry,
   AdminLoginRequest,
   AdminLoginResponse,
   BlocklistResponse,
@@ -20,6 +21,15 @@ import type {
 } from '../types';
 
 const sessionId = 'sess_20260905_1430_a3f2';
+const sessionTimes = (remainingSeconds: number, lifetimeSeconds: number) => {
+  const now = Date.now();
+  return {
+    created_at: new Date(now - (lifetimeSeconds - remainingSeconds) * 1000).toISOString(),
+    expires_at: new Date(now + remainingSeconds * 1000).toISOString(),
+  };
+};
+const primarySessionTimes = sessionTimes(45, 300);
+const secondarySessionTimes = sessionTimes(112, 300);
 
 export const mockDashboardSummary: DashboardSummaryResponse = {
   status: 'success',
@@ -49,8 +59,7 @@ export const mockSessions: SessionsResponse = {
       source_type: 'drone',
       target: 'bs_002',
       target_type: 'base_station',
-      created_at: '2026-09-05T14:30:00Z',
-      expires_at: '2026-09-05T14:35:00Z',
+      ...primarySessionTimes,
       duration: 300,
       status: 'active',
       rotation_count: 3,
@@ -66,8 +75,7 @@ export const mockSessions: SessionsResponse = {
       source_type: 'laptop',
       target: 'bs_002',
       target_type: 'base_station',
-      created_at: '2026-09-05T14:28:00Z',
-      expires_at: '2026-09-05T14:33:00Z',
+      ...secondarySessionTimes,
       duration: 300,
       status: 'active',
       rotation_count: 1,
@@ -79,6 +87,19 @@ export const mockSessions: SessionsResponse = {
     },
   ],
 };
+
+export function createMockSessions(): SessionsResponse {
+  return {
+    ...mockSessions,
+    data: mockSessions.data.map((session) => ({
+      ...session,
+      key_lifetime_remaining: Math.max(
+        0,
+        Math.ceil((Date.parse(session.expires_at) - Date.now()) / 1000),
+      ),
+    })),
+  };
+}
 
 export const mockDevices: DevicesResponse = {
   status: 'success',
@@ -144,6 +165,33 @@ export const mockTopology: TopologyResponse = {
     ],
   },
 };
+
+export const mockActions: ActionEntry[] = [
+  {
+    id: 'mock-action-rate-limit',
+    type: 'Rate limit',
+    target: 'drone_001',
+    severity: 'critical',
+    status: 'complete',
+    summary: 'Rate-limited DOS traffic from the RED threat session.',
+  },
+  {
+    id: 'mock-action-key-rotation',
+    type: 'Key rotation',
+    target: sessionId,
+    severity: 'high',
+    status: 'complete',
+    summary: 'Rotated the session key after the RED DOS detection.',
+  },
+  {
+    id: 'mock-action-ip-block',
+    type: 'IP block',
+    target: '192.168.1.100',
+    severity: 'critical',
+    status: 'complete',
+    summary: 'Blocked the DOS source address.',
+  },
+];
 
 export const mockHeatmap: HeatmapResponse = {
   status: 'success',

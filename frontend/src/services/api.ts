@@ -29,7 +29,7 @@ import {
   mockLogs,
   mockReport,
   mockRotateKeys,
-  mockSessions,
+  createMockSessions,
   mockToggleMonitoring,
   mockTopology,
   mockUnblockIp,
@@ -90,7 +90,7 @@ export const fetchDashboardSummary = (): Promise<GatewayResult<DashboardSummaryR
 export const fetchSessions = (): Promise<GatewayResult<SessionsResponse>> =>
   request(
     () => gatewayClient.get<SessionsResponse>('/api/dashboard/sessions'),
-    () => mockSessions,
+    createMockSessions,
   );
 
 export const fetchDevices = (): Promise<GatewayResult<DevicesResponse>> =>

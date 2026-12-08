@@ -7,5 +7,9 @@ describe('App', () => {
     const html = renderToString(<App />);
     expect(html).toContain('Security Operations Center');
     expect(html).toContain('Threat telemetry');
+    expect(html).toContain('Event feed (mock)');
+    expect(html).toContain('Rate limit');
+    expect(html).toContain('Key rotation');
+    expect(html).toContain('IP block');
   });
 });

@@ -13,33 +13,22 @@ function heatColor(score: number): string {
 }
 
 export default function ThreatHeatMap({ points }: ThreatHeatMapProps) {
-  const columns = Math.max(1, ...points.map((point) => Math.round(point.x)));
-  const rows = Math.max(1, ...points.map((point) => Math.round(point.y)));
-
   return (
     <Panel title="Threat heat map" subtitle="Average device threat">
       {points.length === 0 ? (
         <p className="py-8 text-center text-sm text-slate-400">No heat map data available.</p>
       ) : (
-        <div
-          role="grid"
-          aria-label="Device threat heat map"
-          className="grid gap-2"
-          style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-        >
+        <div role="grid" aria-label="Device threat heat map" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {points.map((point) => (
-            <div
-              key={point.device_id}
-              role="gridcell"
-              aria-label={`${point.device_id}: threat ${point.avg_threat.toFixed(2)}`}
-              title={`${point.device_id}: ${point.avg_threat.toFixed(2)}`}
-              className={`flex aspect-square min-h-8 items-center justify-center rounded-lg text-[10px] font-medium text-slate-950 ${heatColor(point.avg_threat)}`}
-              style={{
-                gridColumnStart: Math.max(1, Math.round(point.x)),
-                gridRowStart: Math.max(1, Math.round(point.y)),
-              }}
-            >
-              {point.device_id}
+            <div key={point.device_id} role="gridcell" className="min-w-0 text-center">
+              <div
+                aria-label={`${point.device_id}: threat ${point.avg_threat.toFixed(2)}`}
+                title={`${point.device_id}: ${point.avg_threat.toFixed(2)}`}
+                className={`h-10 rounded-lg ${heatColor(point.avg_threat)}`}
+              />
+              <span className="mt-1 block break-all text-[10px] text-slate-300" title={point.device_id}>
+                {point.device_id}
+              </span>
             </div>
           ))}
         </div>

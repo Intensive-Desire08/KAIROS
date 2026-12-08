@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { SessionEntry } from '../types';
 import Panel from './ui/Panel';
 
@@ -9,24 +9,12 @@ interface KeyLifetimeCounterProps {
 export default function KeyLifetimeCounter({ sessions }: KeyLifetimeCounterProps) {
   const activeSession = useMemo(
     () => sessions
-      .filter((session) => session.status.toLowerCase() === 'active' && session.keyLifetimeTotal > 0)
+      .filter((session) => session.status.toLowerCase() === 'active')
       .sort((left, right) => right.duration - left.duration)[0],
     [sessions],
   );
-  const [remaining, setRemaining] = useState(activeSession?.keyLifetimeRemaining ?? 0);
-
-  useEffect(() => {
-    const initialRemaining = activeSession?.keyLifetimeRemaining ?? 0;
-    setRemaining(initialRemaining);
-    if (!activeSession || initialRemaining <= 0) return undefined;
-
-    const interval = window.setInterval(() => {
-      setRemaining((current) => Math.max(0, current - 1));
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [activeSession?.sessionId, activeSession?.keyLifetimeRemaining]);
-
-  const total = activeSession?.keyLifetimeTotal ?? 0;
+  const remaining = activeSession?.keyLifetimeRemaining ?? 0;
+  const total = activeSession?.keyLifetimeTotal || remaining;
   const progress = total > 0 ? Math.min(1, remaining / total) : 0;
   const circumference = 2 * Math.PI * 42;
 

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { gatewayApi } from '../services/api';
 import { mapGatewayDashboard } from '../services/dashboardMapper';
 import { mockDashboardSnapshot } from '../mockData';
+import { mockActions } from '../services/mock';
 import { getThreatLevelFromScore } from '../utils/threatLevel';
 import type {
   DashboardGatewayEvent,
@@ -17,6 +18,7 @@ interface DashboardState {
   dataMode: DataMode;
   offline: boolean;
   fetchDashboard: () => Promise<void>;
+  tickKeyLifetimes: () => void;
   handleGatewayEvent: (event: DashboardGatewayEvent) => void;
 }
 
@@ -67,6 +69,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
           topology.payload.data,
           heatmap.payload.data,
           responses.every((result) => result.source === 'live'),
+          responses.some((result) => result.source === 'mock') ? mockActions : [],
         ),
         dataMode: responses.some((result) => result.source === 'mock') ? 'mock' : 'live',
         offline,
@@ -78,6 +81,21 @@ export const useDashboardStore = create<DashboardState>((set) => ({
         loading: false,
       });
     }
+  },
+  tickKeyLifetimes: () => {
+    set((state) => {
+      let changed = false;
+      const sessions = state.snapshot.sessions.map((session) => {
+        if (session.status.toLowerCase() !== 'active' || session.keyLifetimeRemaining <= 0) {
+          return session;
+        }
+        changed = true;
+        return { ...session, keyLifetimeRemaining: session.keyLifetimeRemaining - 1 };
+      });
+      return changed
+        ? { snapshot: { ...state.snapshot, sessions } }
+        : state;
+    });
   },
   handleGatewayEvent: (event) => {
     set((state) => {

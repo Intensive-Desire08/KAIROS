@@ -26,11 +26,12 @@ describe('gateway API mock handling', () => {
       import('./mock'),
     ]);
 
-    await expect(fetchSessions()).resolves.toEqual({
-      payload: mockSessions,
-      source: 'mock',
-      offline: false,
-    });
+    const result = await fetchSessions();
+    expect(result.source).toBe('mock');
+    expect(result.offline).toBe(false);
+    expect(result.payload.data.map((session) => session.session_id))
+      .toEqual(mockSessions.data.map((session) => session.session_id));
+    expect(result.payload.data.every((session) => session.key_lifetime_remaining > 0)).toBe(true);
     expect(get).not.toHaveBeenCalled();
   });
 

@@ -1,6 +1,7 @@
 import { mapGatewayDashboard } from './services/dashboardMapper';
 import {
   mockDashboardSummary,
+  mockActions,
   mockDevices,
   mockHeatmap,
   mockSessions,
@@ -14,4 +15,5 @@ export const mockDashboardSnapshot = mapGatewayDashboard(
   mockTopology.data,
   mockHeatmap.data,
   false,
+  mockActions,
 );

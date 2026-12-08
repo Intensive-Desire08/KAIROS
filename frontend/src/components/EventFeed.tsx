@@ -9,9 +9,13 @@ const healthColors: Record<ThreatLevel, string> = {
   red: 'bg-rose-500/15 text-rose-300 border-rose-500/25',
 };
 
-export default function EventFeed({ events }: EventFeedProps) {
+interface EventFeedComponentProps extends EventFeedProps {
+  mock: boolean;
+}
+
+export default function EventFeed({ events, mock }: EventFeedComponentProps) {
   return (
-    <Panel title="Live event feed" subtitle="Latest detections and response actions">
+    <Panel title={mock ? 'Event feed (mock)' : 'Live event feed'} subtitle="Latest detections and response actions">
       <div className="space-y-3">
         <AnimatePresence initial={false}>
           {events.map((event) => (
