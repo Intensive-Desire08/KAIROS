@@ -2,7 +2,12 @@ import { create } from 'zustand';
 import { gatewayApi } from '../services/api';
 import { mapGatewayDashboard } from '../services/dashboardMapper';
 import { mockDashboardSnapshot } from '../mockData';
-import type { DashboardSnapshot, DataMode } from '../types';
+import type {
+  DashboardGatewayEvent,
+  DashboardSnapshot,
+  DataMode,
+  ThreatLevel,
+} from '../types';
 
 interface DashboardState {
   snapshot: DashboardSnapshot;
@@ -11,6 +16,35 @@ interface DashboardState {
   dataMode: DataMode;
   offline: boolean;
   fetchDashboard: () => Promise<void>;
+  handleGatewayEvent: (event: DashboardGatewayEvent) => void;
+}
+
+let eventSequence = 0;
+
+function nextEventId(prefix: string): string {
+  eventSequence += 1;
+  return `${prefix}-${Date.now()}-${eventSequence}`;
+}
+
+function levelForScore(score: number): ThreatLevel {
+  if (score >= 0.75) return 'red';
+  if (score >= 0.5) return 'orange';
+  if (score >= 0.25) return 'yellow';
+  return 'green';
+}
+
+function alertLevel(severity: string): ThreatLevel {
+  if (severity === 'critical') return 'red';
+  if (severity === 'high') return 'orange';
+  if (severity === 'medium') return 'yellow';
+  return 'green';
+}
+
+function addEvent(
+  snapshot: DashboardSnapshot,
+  event: DashboardSnapshot['events'][number],
+): DashboardSnapshot['events'] {
+  return [event, ...snapshot.events].slice(0, 50);
 }
 
 export const useDashboardStore = create<DashboardState>((set) => ({
@@ -48,5 +82,269 @@ export const useDashboardStore = create<DashboardState>((set) => ({
         loading: false,
       });
     }
+  },
+  handleGatewayEvent: (event) => {
+    set((state) => {
+      const snapshot = state.snapshot;
+
+      switch (event.type) {
+        case 'summary_update': {
+          const payload = event.payload;
+          return {
+            dataMode: 'live',
+            offline: false,
+            snapshot: {
+              ...snapshot,
+              summary: {
+                ...snapshot.summary,
+                total_sessions: payload.total_sessions,
+                active_sessions: payload.active_sessions,
+                blocked_ips: payload.blocked_ips,
+                avg_threat_score: payload.avg_threat,
+                max_threat_score: payload.max_threat,
+                system_level: levelForScore(payload.max_threat),
+              },
+              status: { ...snapshot.status, gatewayOnline: true },
+            },
+          };
+        }
+        case 'threat_update': {
+          const payload = event.payload;
+          const currentSession = snapshot.sessions.find(
+            (session) => session.sessionId === payload.session_id,
+          );
+          const updatedSessions = snapshot.sessions.map((session) =>
+            session.sessionId === payload.session_id
+              ? { ...session, threatScore: payload.threat_score }
+              : session,
+          );
+          const level = payload.level;
+          const point = {
+            time: new Date().toLocaleTimeString(),
+            score: payload.threat_score,
+            events: 1,
+          };
+          return {
+            dataMode: 'live',
+            offline: false,
+            snapshot: {
+              ...snapshot,
+              summary: {
+                ...snapshot.summary,
+                max_threat_score: Math.max(snapshot.summary.max_threat_score, payload.threat_score),
+                max_threat_session: payload.threat_score >= snapshot.summary.max_threat_score
+                  ? payload.session_id
+                  : snapshot.summary.max_threat_session,
+                system_level: levelForScore(
+                  Math.max(snapshot.summary.max_threat_score, payload.threat_score),
+                ),
+              },
+              sessions: updatedSessions,
+              threatHistory: [...snapshot.threatHistory, point].slice(-60),
+              events: addEvent(snapshot, {
+                id: nextEventId(payload.session_id),
+                type: payload.attack_label ?? 'threat',
+                level,
+                source: currentSession?.source ?? 'unknown',
+                target: currentSession?.target ?? 'unknown',
+                score: payload.threat_score,
+                timestamp: new Date().toISOString(),
+                description: payload.attack_label
+                  ? `${payload.attack_label} detected for session ${payload.session_id}`
+                  : `Threat score updated for session ${payload.session_id}`,
+              }),
+            },
+          };
+        }
+        case 'session_created': {
+          const payload = event.payload;
+          const exists = snapshot.sessions.some(
+            (session) => session.sessionId === payload.session_id,
+          );
+          const topology = [...snapshot.topology];
+          for (const id of [payload.source, payload.target]) {
+            if (!topology.some((node) => node.id === id)) {
+              const angle = (2 * Math.PI * topology.length) / Math.max(topology.length + 1, 1);
+              topology.push({
+                id,
+                x: 50 + 36 * Math.cos(angle),
+                y: 50 + 36 * Math.sin(angle),
+                label: id,
+                type: 'device',
+              });
+            }
+          }
+          return {
+            dataMode: 'live',
+            offline: false,
+            snapshot: {
+              ...snapshot,
+              summary: {
+                ...snapshot.summary,
+                total_sessions: snapshot.summary.total_sessions + (exists ? 0 : 1),
+                active_sessions: snapshot.summary.active_sessions + (exists ? 0 : 1),
+              },
+              sessions: exists ? snapshot.sessions : [
+                ...snapshot.sessions,
+                {
+                  sessionId: payload.session_id,
+                  source: payload.source,
+                  target: payload.target,
+                  status: 'active',
+                  duration: 0,
+                  rotationCount: 0,
+                  keyLifetimeRemaining: 0,
+                  threatScore: 0,
+                },
+              ],
+              topology,
+              connections: snapshot.connections.some(
+                (connection) => connection.from === payload.source
+                  && connection.to === payload.target,
+              )
+                ? snapshot.connections
+                : [...snapshot.connections, {
+                  from: payload.source,
+                  to: payload.target,
+                  strength: 0,
+                }],
+            },
+          };
+        }
+        case 'session_terminated': {
+          const payload = event.payload;
+          const terminated = snapshot.sessions.find(
+            (session) => session.sessionId === payload.session_id,
+          );
+          return {
+            dataMode: 'live',
+            offline: false,
+            snapshot: {
+              ...snapshot,
+              summary: {
+                ...snapshot.summary,
+                active_sessions: Math.max(0, snapshot.summary.active_sessions - (terminated ? 1 : 0)),
+              },
+              sessions: snapshot.sessions.filter(
+                (session) => session.sessionId !== payload.session_id,
+              ),
+              connections: terminated
+                ? snapshot.connections.filter(
+                  (connection) => connection.from !== terminated.source
+                    || connection.to !== terminated.target,
+                )
+                : snapshot.connections,
+            },
+          };
+        }
+        case 'key_rotated': {
+          const payload = event.payload;
+          const expiry = Date.parse(payload.new_expiry);
+          return {
+            dataMode: 'live',
+            offline: false,
+            snapshot: {
+              ...snapshot,
+              sessions: snapshot.sessions.map((session) =>
+                session.sessionId === payload.session_id
+                  ? {
+                    ...session,
+                    rotationCount: session.rotationCount + 1,
+                    keyLifetimeRemaining: Number.isNaN(expiry)
+                      ? session.keyLifetimeRemaining
+                      : Math.max(0, Math.round((expiry - Date.now()) / 1000)),
+                  }
+                  : session,
+              ),
+            },
+          };
+        }
+        case 'ip_blocked': {
+          const payload = event.payload;
+          return {
+            dataMode: 'live',
+            offline: false,
+            snapshot: {
+              ...snapshot,
+              summary: {
+                ...snapshot.summary,
+                blocked_ips: snapshot.summary.blocked_ips + 1,
+              },
+              devices: snapshot.devices.map((device) =>
+                device.id === payload.ip ? { ...device, isBlocked: true, status: 'blocked' } : device,
+              ),
+            },
+          };
+        }
+        case 'action_executed': {
+          const payload = event.payload;
+          const target = payload.ip || payload.device_id || payload.session_id;
+          return {
+            dataMode: 'live',
+            offline: false,
+            snapshot: {
+              ...snapshot,
+              summary: {
+                ...snapshot.summary,
+                actions_taken: snapshot.summary.actions_taken + 1,
+              },
+              actions: [{
+                id: nextEventId(payload.action_type),
+                type: payload.action_type,
+                target,
+                severity: payload.success ? 'low' as const : 'high' as const,
+                status: payload.success ? 'complete' as const : 'failed' as const,
+                summary: payload.reason,
+              }, ...snapshot.actions].slice(0, 50),
+            },
+          };
+        }
+        case 'admin_alert': {
+          const payload = event.payload;
+          return {
+            dataMode: 'live',
+            offline: false,
+            snapshot: {
+              ...snapshot,
+              events: addEvent(snapshot, {
+                id: nextEventId('alert'),
+                type: 'admin_alert',
+                level: alertLevel(payload.severity),
+                source: payload.session_id,
+                target: 'admin',
+                score: 0,
+                timestamp: new Date().toISOString(),
+                description: payload.message,
+              }),
+            },
+          };
+        }
+        case 'health_check': {
+          const payload = event.payload;
+          return {
+            dataMode: 'live',
+            offline: false,
+            snapshot: {
+              ...snapshot,
+              summary: {
+                ...snapshot.summary,
+                active_sessions: payload.sessions,
+                ml_status: payload.ml_service,
+                entropy_status: payload.entropy_pool,
+              },
+              status: {
+                ...snapshot.status,
+                status: payload.ml_service === 'operational' && payload.entropy_pool === 'connected'
+                  ? 'ok'
+                  : 'degraded',
+                gatewayOnline: true,
+                mlStatus: payload.ml_service,
+                entropyStatus: payload.entropy_pool,
+              },
+            },
+          };
+        }
+      }
+    });
   },
 }));

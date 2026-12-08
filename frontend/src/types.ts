@@ -205,7 +205,7 @@ export interface ActionEntry {
   type: string;
   target: string;
   severity: 'low' | 'medium' | 'high' | 'critical';
-  status: 'queued' | 'executing' | 'complete';
+  status: 'queued' | 'executing' | 'complete' | 'failed';
   summary: string;
 }
 
@@ -228,6 +228,75 @@ export interface DashboardSnapshot {
   topology: { id: string; x: number; y: number; label: string; type: 'gateway' | 'ml' | 'policy' | 'device' | 'sensor' }[];
   connections: { from: string; to: string; strength: number }[];
 }
+
+export interface GatewaySummaryUpdate {
+  total_sessions: number;
+  active_sessions: number;
+  blocked_ips: number;
+  avg_threat: number;
+  max_threat: number;
+}
+
+export interface GatewayThreatUpdate {
+  session_id: string;
+  threat_score: number;
+  level: ThreatLevel;
+  attack_label: string | null;
+}
+
+export interface GatewaySessionCreated {
+  session_id: string;
+  source: string;
+  target: string;
+}
+
+export interface GatewaySessionTerminated {
+  session_id: string;
+  reason: string;
+}
+
+export interface GatewayKeyRotated {
+  session_id: string;
+  new_expiry: string;
+}
+
+export interface GatewayIpBlocked {
+  ip: string;
+  reason: string;
+  expires_at: string;
+}
+
+export interface GatewayActionExecuted {
+  action_type: string;
+  session_id: string;
+  device_id: string;
+  ip: string;
+  reason: string;
+  success: boolean;
+}
+
+export interface GatewayAdminAlert {
+  severity: string;
+  message: string;
+  session_id: string;
+}
+
+export interface GatewayHealthCheck {
+  entropy_pool: string;
+  ml_service: string;
+  sessions: number;
+}
+
+export type DashboardGatewayEvent =
+  | { type: 'summary_update'; payload: GatewaySummaryUpdate }
+  | { type: 'threat_update'; payload: GatewayThreatUpdate }
+  | { type: 'session_created'; payload: GatewaySessionCreated }
+  | { type: 'session_terminated'; payload: GatewaySessionTerminated }
+  | { type: 'key_rotated'; payload: GatewayKeyRotated }
+  | { type: 'ip_blocked'; payload: GatewayIpBlocked }
+  | { type: 'action_executed'; payload: GatewayActionExecuted }
+  | { type: 'admin_alert'; payload: GatewayAdminAlert }
+  | { type: 'health_check'; payload: GatewayHealthCheck };
 
 export interface MetricCardsProps {
   snapshot: DashboardSnapshot;

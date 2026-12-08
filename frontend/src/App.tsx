@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useDashboardStore } from './store/dashboardStore';
+import { useWebSocket } from './hooks/useWebSocket';
 import type { ThreatLevel } from './types';
 import ActionsPanel from './components/ActionsPanel';
 import DeviceHealth from './components/DeviceHealth';
@@ -19,15 +20,8 @@ const healthColors: Record<ThreatLevel, string> = {
 };
 
 function App() {
-  const { snapshot, error, dataMode, offline, fetchDashboard } = useDashboardStore();
-
-  useEffect(() => {
-    void fetchDashboard();
-    const interval = window.setInterval(() => {
-      void fetchDashboard();
-    }, 15000);
-    return () => window.clearInterval(interval);
-  }, [fetchDashboard]);
+  const { snapshot, error, dataMode, offline } = useDashboardStore();
+  useWebSocket();
 
   const threatLevel = useMemo(() => {
     const latest = snapshot.threatHistory[snapshot.threatHistory.length - 1]?.score ?? 0;
