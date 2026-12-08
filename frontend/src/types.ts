@@ -138,12 +138,17 @@ export interface AdminLoginRequest {
   username: string;
   password: string;
 }
-export interface AdminLoginResponse {
-  status: 'success';
-  token: string;
-  expires_in: number;
-  user: string;
-}
+export type AdminLoginResponse =
+  | {
+    status: 'success';
+    token: string;
+    expires_in: number;
+    user: string;
+  }
+  | {
+    status: 'error';
+    message: string;
+  };
 
 export interface RotateKeysResponse {
   status: 'success';

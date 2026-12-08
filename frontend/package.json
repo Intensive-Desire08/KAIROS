@@ -10,24 +10,25 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "axios": "^1.7.7",
     "framer-motion": "^11.11.9",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.6",
     "recharts": "^2.12.7",
     "tailwindcss": "^3.4.13",
-    "zustand": "^4.5.4",
-    "axios": "^1.7.7",
-    "xterm": "^5.3.0"
+    "xterm": "^5.3.0",
+    "zustand": "^4.5.4"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react-swc": "^3.4.0",
     "autoprefixer": "^10.4.20",
+    "jsdom": "^25.0.1",
     "postcss": "^8.4.49",
     "typescript": "^5.6.3",
     "vite": "^5.4.10",
-    "vitest": "^2.1.8",
-    "jsdom": "^25.0.1"
+    "vitest": "^2.1.8"
   }
 }

@@ -1,4 +1,4 @@
-import axios, { type AxiosError, type AxiosRequestConfig, type AxiosResponse } from 'axios';
+import axios, { type AxiosError, type AxiosResponse } from 'axios';
 import type {
   AdminLoginRequest,
   AdminLoginResponse,
@@ -19,6 +19,12 @@ import type {
   TopologyResponse,
   UnblockIpResponse,
 } from '../types';
+import {
+  clearAuthSession,
+  emitAuthExpired,
+  getAuthSession,
+  hasStoredAuthToken,
+} from './auth';
 import {
   mockAdminLogin,
   mockBlocklist,
@@ -47,7 +53,36 @@ const gatewayClient = axios.create({
 });
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
-let authToken: string | null = null;
+export const isMockMode = USE_MOCK;
+
+gatewayClient.interceptors.request.use((config) => {
+  const hadToken = hasStoredAuthToken();
+  const session = getAuthSession();
+  if (hadToken && !session) emitAuthExpired();
+  if (session && config.url !== '/api/admin/login') {
+    config.headers.set('Authorization', `Bearer ${session.token}`);
+  }
+  return config;
+});
+
+gatewayClient.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => {
+    if (
+      typeof error === 'object'
+      && error !== null
+      && 'response' in error
+      && error.response
+      && typeof error.response === 'object'
+      && 'status' in error.response
+      && error.response.status === 401
+    ) {
+      clearAuthSession();
+      emitAuthExpired();
+    }
+    return Promise.reject(error);
+  },
+);
 
 function isNetworkFailure(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
@@ -75,10 +110,6 @@ async function request<T>(
     if (isNetworkFailure(error)) return mockResult(mock, true);
     throw error;
   }
-}
-
-function authConfig(): AxiosRequestConfig {
-  return { headers: { Authorization: `Bearer ${authToken ?? 'stub-token'}` } };
 }
 
 export const fetchDashboardSummary = (): Promise<GatewayResult<DashboardSummaryResponse>> =>
@@ -111,54 +142,41 @@ export const fetchHeatmap = (): Promise<GatewayResult<HeatmapResponse>> =>
     () => mockHeatmap,
   );
 
-export const fetchBlocklist = (token?: string): Promise<GatewayResult<BlocklistResponse>> => {
-  if (token) authToken = token;
-  return request(
-    () => gatewayClient.get<BlocklistResponse>('/api/dashboard/blocklist', authConfig()),
+export const fetchBlocklist = (): Promise<GatewayResult<BlocklistResponse>> =>
+  request(
+    () => gatewayClient.get<BlocklistResponse>('/api/dashboard/blocklist'),
     () => mockBlocklist,
   );
-};
 
-export const unblockIp = (ip: string, token?: string): Promise<GatewayResult<UnblockIpResponse>> => {
-  if (token) authToken = token;
-  return request(
+export const unblockIp = (ip: string): Promise<GatewayResult<UnblockIpResponse>> =>
+  request(
     () => gatewayClient.delete<UnblockIpResponse>(
       `/api/dashboard/blocklist/${encodeURIComponent(ip)}`,
-      authConfig(),
     ),
     () => mockUnblockIp(ip),
   );
-};
 
-export const fetchLogs = (token?: string): Promise<GatewayResult<LogsResponse>> => {
-  if (token) authToken = token;
-  return request(
-    () => gatewayClient.get<LogsResponse>('/api/dashboard/logs', authConfig()),
+export const fetchLogs = (): Promise<GatewayResult<LogsResponse>> =>
+  request(
+    () => gatewayClient.get<LogsResponse>('/api/dashboard/logs'),
     () => mockLogs,
   );
-};
 
 export const generateReport = (
   body: ReportRequest,
-  token?: string,
-): Promise<GatewayResult<ReportResponse>> => {
-  if (token) authToken = token;
-  return request(
-    () => gatewayClient.post<ReportResponse>('/api/dashboard/report', body, authConfig()),
+): Promise<GatewayResult<ReportResponse>> =>
+  request(
+    () => gatewayClient.post<ReportResponse>('/api/dashboard/report', body),
     () => mockReport(body),
   );
-};
 
 export const sendChatQuery = (
   body: ChatRequest,
-  token?: string,
-): Promise<GatewayResult<ChatResponse>> => {
-  if (token) authToken = token;
-  return request(
-    () => gatewayClient.post<ChatResponse>('/api/dashboard/chat', body, authConfig()),
+): Promise<GatewayResult<ChatResponse>> =>
+  request(
+    () => gatewayClient.post<ChatResponse>('/api/dashboard/chat', body),
     () => mockChat(body),
   );
-};
 
 export const adminLogin = (
   body: AdminLoginRequest,
@@ -166,37 +184,27 @@ export const adminLogin = (
   request(
     () => gatewayClient.post<AdminLoginResponse>('/api/admin/login', body),
     () => mockAdminLogin(body),
-  ).then((result) => {
-    if (result.payload.status === 'success') authToken = result.payload.token;
-    return result;
-  });
+  );
 
-export const rotateKeys = (token?: string): Promise<GatewayResult<RotateKeysResponse>> => {
-  if (token) authToken = token;
-  return request(
+export const rotateKeys = (): Promise<GatewayResult<RotateKeysResponse>> =>
+  request(
     () => gatewayClient.post<RotateKeysResponse>(
       '/api/admin/rotate-keys',
       undefined,
-      authConfig(),
     ),
     () => mockRotateKeys,
   );
-};
 
 export const toggleMonitoring = (
   body: ToggleMonitoringRequest,
-  token?: string,
-): Promise<GatewayResult<ToggleMonitoringResponse>> => {
-  if (token) authToken = token;
-  return request(
+): Promise<GatewayResult<ToggleMonitoringResponse>> =>
+  request(
     () => gatewayClient.post<ToggleMonitoringResponse>(
       '/api/admin/toggle-monitoring',
       body,
-      authConfig(),
     ),
     () => mockToggleMonitoring(body),
   );
-};
 
 export const gatewayApi = {
   fetchDashboardSummary,

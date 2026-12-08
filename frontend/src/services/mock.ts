@@ -269,12 +269,25 @@ export const mockChat = (request: ChatRequest): ChatResponse => ({
   },
 });
 
-export const mockAdminLogin = (request: AdminLoginRequest): AdminLoginResponse => ({
-  status: 'success',
-  token: 'mock-admin-token',
-  expires_in: 10800,
-  user: request.username,
-});
+export const MOCK_ADMIN_CREDENTIALS = {
+  username: 'dev-admin',
+  password: 'dev-only-password',
+} as const;
+
+export const mockAdminLogin = (request: AdminLoginRequest): AdminLoginResponse => {
+  if (
+    request.username !== MOCK_ADMIN_CREDENTIALS.username
+    || request.password !== MOCK_ADMIN_CREDENTIALS.password
+  ) {
+    return { status: 'error', message: 'Invalid credentials' };
+  }
+  return {
+    status: 'success',
+    token: `mock.${Date.now().toString(36)}.${Math.random().toString(36).slice(2)}`,
+    expires_in: 10800,
+    user: request.username,
+  };
+};
 
 export const mockRotateKeys: RotateKeysResponse = {
   status: 'success',

@@ -1,14 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { get, post, deleteRequest } = vi.hoisted(() => ({
+const { get, post, deleteRequest, requestUse, responseUse } = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   deleteRequest: vi.fn(),
+  requestUse: vi.fn(),
+  responseUse: vi.fn(),
 }));
 
 vi.mock('axios', () => ({
   default: {
-    create: vi.fn(() => ({ get, post, delete: deleteRequest })),
+    create: vi.fn(() => ({
+      get,
+      post,
+      delete: deleteRequest,
+      interceptors: {
+        request: { use: requestUse },
+        response: { use: responseUse },
+      },
+    })),
   },
 }));
 
@@ -57,12 +67,25 @@ describe('gateway API mock handling', () => {
   it('sends a bearer token for protected endpoints', async () => {
     vi.stubEnv('VITE_USE_MOCK', 'false');
     get.mockResolvedValue({ data: { status: 'success', data: [] } });
-    const { fetchBlocklist } = await import('./api');
+    const [{ fetchBlocklist }, { saveAuthSession }] = await Promise.all([
+      import('./api'),
+      import('./auth'),
+    ]);
 
-    await fetchBlocklist('test-jwt');
+    const token = crypto.randomUUID();
+    saveAuthSession(token, 10800);
+    await fetchBlocklist();
 
-    expect(get).toHaveBeenCalledWith('/api/dashboard/blocklist', {
-      headers: { Authorization: 'Bearer test-jwt' },
+    const calls = requestUse.mock.calls;
+    const lastCall = calls[calls.length - 1];
+    const onRequest = lastCall?.[0];
+    expect(onRequest).toBeTypeOf('function');
+    const requestConfig = onRequest({
+      headers: { set: vi.fn() },
     });
+    expect(requestConfig.headers.set).toHaveBeenCalledWith(
+      'Authorization',
+      `Bearer ${token}`,
+    );
   });
 });
