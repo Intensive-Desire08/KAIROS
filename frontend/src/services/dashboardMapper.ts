@@ -2,15 +2,18 @@ import type {
   DashboardSnapshot,
   DashboardSummaryData,
   DevicesResponse,
+  HeatmapResponse,
   SessionsResponse,
   TopologyResponse,
 } from '../types';
+import { getThreatLevelFromScore } from '../utils/threatLevel';
 
 export function mapGatewayDashboard(
   summary: DashboardSummaryData,
   sessionsResponse: SessionsResponse['data'],
   devicesResponse: DevicesResponse['data'],
   topologyResponse: TopologyResponse['data'],
+  heatmapResponse: HeatmapResponse['data'],
   gatewayOnline: boolean,
 ): DashboardSnapshot {
   const sessions = sessionsResponse.map((session) => ({
@@ -21,6 +24,12 @@ export function mapGatewayDashboard(
     duration: session.duration,
     rotationCount: session.rotation_count,
     keyLifetimeRemaining: session.key_lifetime_remaining,
+    keyLifetimeTotal: Math.max(
+      session.key_lifetime_remaining,
+      Math.max(0, Math.round(
+        (Date.parse(session.expires_at) - Date.parse(session.created_at)) / 1000,
+      ) || 0),
+    ),
     threatScore: session.current_threat_score,
   }));
 
@@ -72,11 +81,15 @@ export function mapGatewayDashboard(
       type: 'device' as const,
     };
   });
+  const systemLevel = getThreatLevelFromScore(summary.max_threat_score);
 
   return {
-    summary,
+    summary: {
+      ...summary,
+      system_level: systemLevel,
+    },
     status: {
-      status: gatewayOnline ? (summary.system_level === 'red' ? 'degraded' : 'ok') : 'unhealthy',
+      status: gatewayOnline ? (systemLevel === 'red' ? 'degraded' : 'ok') : 'unhealthy',
       timestamp: Date.now(),
       gatewayOnline,
       mlStatus: summary.ml_status,
@@ -86,6 +99,7 @@ export function mapGatewayDashboard(
     events,
     sessions,
     devices,
+    heatmap: heatmapResponse,
     actions: [],
     topology,
     connections: topologyResponse.edges.map((edge) => ({

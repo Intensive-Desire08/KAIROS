@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { gatewayApi } from '../services/api';
 import { mapGatewayDashboard } from '../services/dashboardMapper';
 import { mockDashboardSnapshot } from '../mockData';
+import { getThreatLevelFromScore } from '../utils/threatLevel';
 import type {
   DashboardGatewayEvent,
   DashboardSnapshot,
@@ -24,13 +25,6 @@ let eventSequence = 0;
 function nextEventId(prefix: string): string {
   eventSequence += 1;
   return `${prefix}-${Date.now()}-${eventSequence}`;
-}
-
-function levelForScore(score: number): ThreatLevel {
-  if (score >= 0.75) return 'red';
-  if (score >= 0.5) return 'orange';
-  if (score >= 0.25) return 'yellow';
-  return 'green';
 }
 
 function alertLevel(severity: string): ThreatLevel {
@@ -56,13 +50,14 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   fetchDashboard: async () => {
     set({ loading: true, error: null });
     try {
-      const [summary, sessions, devices, topology] = await Promise.all([
+      const [summary, sessions, devices, topology, heatmap] = await Promise.all([
         gatewayApi.fetchDashboardSummary(),
         gatewayApi.fetchSessions(),
         gatewayApi.fetchDevices(),
         gatewayApi.fetchTopology(),
+        gatewayApi.fetchHeatmap(),
       ]);
-      const responses = [summary, sessions, devices, topology];
+      const responses = [summary, sessions, devices, topology, heatmap];
       const offline = responses.some((result) => result.offline);
       set({
         snapshot: mapGatewayDashboard(
@@ -70,6 +65,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
           sessions.payload.data,
           devices.payload.data,
           topology.payload.data,
+          heatmap.payload.data,
           responses.every((result) => result.source === 'live'),
         ),
         dataMode: responses.some((result) => result.source === 'mock') ? 'mock' : 'live',
@@ -102,7 +98,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
                 blocked_ips: payload.blocked_ips,
                 avg_threat_score: payload.avg_threat,
                 max_threat_score: payload.max_threat,
-                system_level: levelForScore(payload.max_threat),
+                system_level: getThreatLevelFromScore(payload.max_threat),
               },
               status: { ...snapshot.status, gatewayOnline: true },
             },
@@ -135,11 +131,18 @@ export const useDashboardStore = create<DashboardState>((set) => ({
                 max_threat_session: payload.threat_score >= snapshot.summary.max_threat_score
                   ? payload.session_id
                   : snapshot.summary.max_threat_session,
-                system_level: levelForScore(
+                system_level: getThreatLevelFromScore(
                   Math.max(snapshot.summary.max_threat_score, payload.threat_score),
                 ),
               },
               sessions: updatedSessions,
+              heatmap: snapshot.heatmap.map((point) =>
+                currentSession
+                  && (point.device_id === currentSession.source
+                    || point.device_id === currentSession.target)
+                  ? { ...point, avg_threat: Math.max(point.avg_threat, payload.threat_score) }
+                  : point,
+              ),
               threatHistory: [...snapshot.threatHistory, point].slice(-60),
               events: addEvent(snapshot, {
                 id: nextEventId(payload.session_id),
@@ -194,6 +197,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
                   duration: 0,
                   rotationCount: 0,
                   keyLifetimeRemaining: 0,
+                  keyLifetimeTotal: 0,
                   threatScore: 0,
                 },
               ],
@@ -253,6 +257,12 @@ export const useDashboardStore = create<DashboardState>((set) => ({
                     keyLifetimeRemaining: Number.isNaN(expiry)
                       ? session.keyLifetimeRemaining
                       : Math.max(0, Math.round((expiry - Date.now()) / 1000)),
+                    keyLifetimeTotal: Number.isNaN(expiry)
+                      ? session.keyLifetimeTotal
+                      : Math.max(
+                        session.keyLifetimeTotal,
+                        Math.max(0, Math.round((expiry - Date.now()) / 1000)),
+                      ),
                   }
                   : session,
               ),

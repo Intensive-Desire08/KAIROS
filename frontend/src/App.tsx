@@ -1,35 +1,23 @@
-import { useMemo } from 'react';
 import { useDashboardStore } from './store/dashboardStore';
 import { useWebSocket } from './hooks/useWebSocket';
-import type { ThreatLevel } from './types';
+import AttackLabelPie from './components/AttackLabelPie';
 import ActionsPanel from './components/ActionsPanel';
 import DeviceHealth from './components/DeviceHealth';
 import EventFeed from './components/EventFeed';
+import KeyLifetimeCounter from './components/KeyLifetimeCounter';
 import MetricCards from './components/MetricCards';
+import SecurityLevelBadge from './components/SecurityLevelBadge';
 import SessionTable from './components/SessionTable';
 import TerminalConsole from './components/TerminalConsole';
+import ThreatGauge from './components/ThreatGauge';
 import ThreatChart from './components/ThreatChart';
+import ThreatHeatMap from './components/ThreatHeatMap';
 import ThreatPosture from './components/ThreatPosture';
 import TopologyPanel from './components/TopologyPanel';
-
-const healthColors: Record<ThreatLevel, string> = {
-  green: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25',
-  yellow: 'bg-amber-500/15 text-amber-300 border-amber-500/25',
-  orange: 'bg-orange-500/15 text-orange-300 border-orange-500/25',
-  red: 'bg-rose-500/15 text-rose-300 border-rose-500/25',
-};
 
 function App() {
   const { snapshot, error, dataMode, offline } = useDashboardStore();
   useWebSocket();
-
-  const threatLevel = useMemo(() => {
-    const latest = snapshot.threatHistory[snapshot.threatHistory.length - 1]?.score ?? 0;
-    if (latest >= 0.85) return 'red';
-    if (latest >= 0.7) return 'orange';
-    if (latest >= 0.45) return 'yellow';
-    return 'green';
-  }, [snapshot.threatHistory]);
 
   return (
     <div className="min-h-screen bg-slate-950 bg-[radial-gradient(circle_at_top,_rgba(14,116,144,0.18),transparent_42%)] text-slate-100">
@@ -41,9 +29,7 @@ function App() {
           </div>
 
           <div className="flex items-center gap-3">
-            <div className={`rounded-full border px-3 py-1 text-xs font-medium ${healthColors[threatLevel]}`}>
-              {threatLevel.toUpperCase()} THREAT LEVEL
-            </div>
+            <SecurityLevelBadge level={snapshot.summary.system_level} />
             <div className={`rounded-full border px-3 py-1 text-xs ${dataMode === 'mock' ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'}`}>
               {dataMode === 'live' ? 'Gateway online · live data' : offline ? 'Gateway offline · mock data' : 'Mock data'}
             </div>
@@ -64,7 +50,17 @@ function App() {
 
         <section className="grid gap-6 xl:grid-cols-[1.7fr_1fr]">
           <ThreatChart threatHistory={snapshot.threatHistory} />
-          <ThreatPosture snapshot={snapshot} threatLevel={threatLevel} />
+          <ThreatPosture snapshot={snapshot} threatLevel={snapshot.summary.system_level} />
+        </section>
+
+        <section className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+          <ThreatGauge score={snapshot.summary.max_threat_score} level={snapshot.summary.system_level} />
+          <AttackLabelPie
+            threatsByLabel={snapshot.summary.threats_by_label}
+            totalThreats={snapshot.summary.total_threats}
+          />
+          <ThreatHeatMap points={snapshot.heatmap} />
+          <KeyLifetimeCounter sessions={snapshot.sessions} />
         </section>
 
         <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">

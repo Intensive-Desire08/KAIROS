@@ -186,6 +186,7 @@ export interface SessionEntry {
   duration: number;
   rotationCount: number;
   keyLifetimeRemaining: number;
+  keyLifetimeTotal: number;
   threatScore: number;
 }
 
@@ -224,6 +225,7 @@ export interface DashboardSnapshot {
   events: ThreatEvent[];
   sessions: SessionEntry[];
   devices: DeviceHealth[];
+  heatmap: HeatmapPoint[];
   actions: ActionEntry[];
   topology: { id: string; x: number; y: number; label: string; type: 'gateway' | 'ml' | 'policy' | 'device' | 'sensor' }[];
   connections: { from: string; to: string; strength: number }[];
@@ -342,7 +344,7 @@ export interface PanelProps {
 
 export interface MetricCardProps {
   label: string;
-  value: string;
+  value: ReactNode;
   detail: string;
   tone: 'cyan' | 'amber' | 'emerald' | 'purple';
 }
