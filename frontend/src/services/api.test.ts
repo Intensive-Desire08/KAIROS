@@ -26,6 +26,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
   vi.clearAllMocks();
+  localStorage.clear();
 });
 
 describe('gateway API mock handling', () => {
@@ -87,5 +88,27 @@ describe('gateway API mock handling', () => {
       'Authorization',
       `Bearer ${token}`,
     );
+  });
+
+  it('clears the stored session and emits auth expiry when the gateway returns 401', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    await import('./api');
+    const { AUTH_EXPIRED_EVENT, getAuthSession, saveAuthSession } = await import('./auth');
+
+    saveAuthSession('test-token', 10800);
+    const expired = vi.fn();
+    window.addEventListener(AUTH_EXPIRED_EVENT, expired);
+    const calls = responseUse.mock.calls;
+    const lastCall = calls[calls.length - 1];
+    const onResponseError = lastCall?.[1];
+    expect(onResponseError).toBeTypeOf('function');
+    if (typeof onResponseError !== 'function') throw new Error('Response error interceptor is missing');
+
+    const unauthorized = { response: { status: 401 } };
+    await expect(onResponseError(unauthorized)).rejects.toBe(unauthorized);
+
+    expect(getAuthSession()).toBeNull();
+    expect(expired).toHaveBeenCalledOnce();
+    window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
   });
 });

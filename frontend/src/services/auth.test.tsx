@@ -1,12 +1,22 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import RequireAuth from '../components/RequireAuth';
-import { getAuthSession, saveAuthSession } from './auth';
+import AppRoutes from '../AppRoutes';
+import { AUTH_EXPIRED_EVENT, clearAuthSession, getAuthSession, saveAuthSession } from './auth';
 import { MOCK_ADMIN_CREDENTIALS, mockAdminLogin } from './mock';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+vi.mock('xterm', () => ({
+  Terminal: class {
+    clear(): void {}
+    dispose(): void {}
+    open(): void {}
+    writeln(): void {}
+  },
+}));
 
 let root: ReturnType<typeof createRoot> | undefined;
 let container: HTMLDivElement | undefined;
@@ -17,6 +27,7 @@ afterEach(() => {
   container?.remove();
   container = undefined;
   localStorage.clear();
+  window.history.replaceState({}, '', '/');
 });
 
 function LocationPath() {
@@ -51,6 +62,26 @@ describe('admin authentication', () => {
     expect(getAuthSession()).toBeNull();
     expect(localStorage.getItem('kairos_admin_token')).toBeNull();
     expect(localStorage.getItem('kairos_admin_expires_at')).toBeNull();
+  });
+
+  it('redirects an authenticated admin to login after auth expires', async () => {
+    window.history.replaceState({}, '', '/admin');
+    saveAuthSession('valid-token', 10800);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<AppRoutes />);
+    });
+    expect(container.textContent).toContain('Log out');
+
+    await act(async () => {
+      clearAuthSession();
+      window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+    });
+    expect(container.textContent).toContain('Administrator login');
+    expect(getAuthSession()).toBeNull();
   });
 
   it('accepts only the mock service development credential', () => {

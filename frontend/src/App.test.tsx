@@ -11,5 +11,6 @@ describe('App', () => {
     expect(html).toContain('Rate limit');
     expect(html).toContain('Key rotation');
     expect(html).toContain('IP block');
+    expect(html).not.toContain('Admin terminal');
   });
 });

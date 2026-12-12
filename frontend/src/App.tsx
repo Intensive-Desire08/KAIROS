@@ -9,7 +9,6 @@ import KeyLifetimeCounter from './components/KeyLifetimeCounter';
 import MetricCards from './components/MetricCards';
 import SecurityLevelBadge from './components/SecurityLevelBadge';
 import SessionTable from './components/SessionTable';
-import TerminalConsole from './components/TerminalConsole';
 import ThreatGauge from './components/ThreatGauge';
 import ThreatChart from './components/ThreatChart';
 import ThreatHeatMap from './components/ThreatHeatMap';
@@ -83,9 +82,8 @@ function App() {
           <TopologyPanel topology={snapshot.topology} connections={snapshot.connections} />
         </section>
 
-        <section className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+        <section>
           <DeviceHealth devices={snapshot.devices} />
-          <TerminalConsole />
         </section>
       </main>
     </div>
