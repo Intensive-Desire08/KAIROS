@@ -4,19 +4,28 @@ import type {
   BlocklistEntry,
   DataMode,
   DevicesResponse,
-  ReportResponse,
+  GatewaySession,
   ReportType,
 } from '../types';
 import {
   fetchBlocklist,
+  fetchDashboardSummary,
   fetchDevices,
-  generateReport,
+  fetchLogs,
+  fetchSessions,
   isMockMode,
   rotateKeys,
   toggleMonitoring,
   unblockIp,
   type GatewayResult,
 } from '../services/api';
+import {
+  buildReport,
+  serializeReport,
+  type ReportArtifact,
+  type ReportTimeRange,
+  type ReportingData,
+} from '../reporting';
 import Panel from './ui/Panel';
 
 type Confirmation =
@@ -59,7 +68,14 @@ export default function TerminalConsole() {
   const [selectedIp, setSelectedIp] = useState('');
   const [monitoringEnabled, setMonitoringEnabled] = useState<boolean | null>(null);
   const [reportType, setReportType] = useState<ReportType>('daily');
-  const [report, setReport] = useState<ReportResponse['data'] | null>(null);
+  const [reportSessionId, setReportSessionId] = useState('');
+  const [reportTimeRange, setReportTimeRange] = useState<ReportTimeRange>('24h');
+  const [report, setReport] = useState<ReportArtifact | null>(null);
+  const [reportSessions, setReportSessions] = useState<GatewaySession[]>([]);
+  const [reportSessionsLoading, setReportSessionsLoading] = useState(true);
+  const activeReportSessionId = reportSessions.find(
+    (session) => session.session_id === reportSessionId,
+  )?.session_id ?? reportSessions[0]?.session_id ?? '';
 
   useEffect(() => {
     const instance = new Terminal({
@@ -80,6 +96,26 @@ export default function TerminalConsole() {
     return () => {
       instance.dispose();
       terminal.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetchSessions()
+      .then((result) => {
+        if (active) setReportSessions(result.payload.data);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const source: DataMode = isMockMode ? 'mock' : 'live';
+        appendOutput(source, '> LOAD_REPORT_SESSIONS');
+        appendOutput(source, `ERROR: Could not load sessions for reports. ${errorMessage(error)}`);
+      })
+      .finally(() => {
+        if (active) setReportSessionsLoading(false);
+      });
+    return () => {
+      active = false;
     };
   }, []);
 
@@ -177,12 +213,52 @@ export default function TerminalConsole() {
 
   async function createReport(): Promise<void> {
     setReport(null);
-    const result = await execute(
-      `GENERATE_REPORT ${reportType.toUpperCase()}`,
-      () => generateReport({ type: reportType }),
-      (payload) => [payload.data.text],
-    );
-    if (result) setReport(result.payload.data);
+    const selectedSession = activeReportSessionId;
+    const command = reportType === 'daily'
+      ? 'GENERATE_REPORT DAILY'
+      : `GENERATE_REPORT ${reportType.toUpperCase()} ${selectedSession}`;
+    let source: DataMode = isMockMode ? 'mock' : 'live';
+    setBusy(true);
+    try {
+      const [summary, sessions, devices, blocklist, logs] = await Promise.all([
+        fetchDashboardSummary(),
+        fetchSessions(),
+        fetchDevices(),
+        fetchBlocklist(),
+        fetchLogs(),
+      ]);
+      const responses = [summary, sessions, devices, blocklist, logs];
+      source = responses.some((result) => result.source === 'mock') ? 'mock' : 'live';
+      const data: ReportingData = {
+        summary: summary.payload.data,
+        sessions: sessions.payload.data,
+        devices: devices.payload.data,
+        blocklist: blocklist.payload.data,
+        logs: logs.payload.data,
+        source,
+      };
+      const request = reportType === 'daily'
+        ? { type: 'daily' as const }
+        : reportType === 'incident'
+          ? {
+            type: 'incident' as const,
+            sessionId: selectedSession,
+            timeRange: reportTimeRange,
+          }
+          : { type: 'session' as const, sessionId: selectedSession };
+      const artifact = buildReport(data, request, new Date().toISOString());
+      appendOutput(source, `> ${command}`);
+      if (responses.some((result) => result.offline)) {
+        appendOutput(source, 'Gateway unavailable; report uses mock data.');
+      }
+      appendOutput(source, artifact.text);
+      setReport(artifact);
+    } catch (error) {
+      appendOutput(source, `> ${command}`);
+      appendOutput(source, `ERROR: ${command} failed. ${errorMessage(error)}`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   function clearTerminal(): void {
@@ -192,7 +268,7 @@ export default function TerminalConsole() {
 
   function downloadReport(format: 'json' | 'txt'): void {
     if (!report) return;
-    const content = format === 'json' ? JSON.stringify(report.json, null, 2) : report.text;
+    const content = serializeReport(report, format);
     const blob = new Blob([content], {
       type: format === 'json' ? 'application/json' : 'text/plain',
     });
@@ -252,7 +328,53 @@ export default function TerminalConsole() {
             <option value="daily">Daily</option>
           </select>
         </label>
-        <button className={buttonClass} disabled={busy} onClick={() => void createReport()} type="button">
+        {reportType !== 'daily' ? (
+          <label className="flex items-center gap-2 text-sm text-slate-300">
+            <span>Session</span>
+            <select
+              aria-label="Report session"
+              className="max-w-56 border border-slate-700 bg-slate-950 px-2 py-2 text-slate-100"
+              disabled={busy || reportSessionsLoading || reportSessions.length === 0}
+              onChange={(event) => setReportSessionId(event.target.value)}
+              value={activeReportSessionId}
+            >
+              {reportSessions.length === 0 ? (
+                <option value="">No sessions available</option>
+              ) : reportSessions.map((session) => (
+                <option key={session.session_id} value={session.session_id}>{session.session_id}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {reportType === 'incident' ? (
+          <label className="flex items-center gap-2 text-sm text-slate-300">
+            <span>Time range</span>
+            <select
+              aria-label="Incident time range"
+              className="border border-slate-700 bg-slate-950 px-2 py-2 text-slate-100"
+              disabled={busy}
+              onChange={(event) => {
+                if (event.target.value === '1h' || event.target.value === '24h' || event.target.value === '7d') {
+                  setReportTimeRange(event.target.value);
+                }
+              }}
+              value={reportTimeRange}
+            >
+              <option value="1h">Last hour</option>
+              <option value="24h">Last 24 hours</option>
+              <option value="7d">Last 7 days</option>
+            </select>
+          </label>
+        ) : null}
+        <button
+          className={buttonClass}
+          disabled={
+            busy
+            || (reportType !== 'daily' && (reportSessionsLoading || reportSessions.length === 0))
+          }
+          onClick={() => void createReport()}
+          type="button"
+        >
           Generate Report
         </button>
         {report ? (

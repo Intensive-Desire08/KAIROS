@@ -1,14 +1,30 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchBlocklist, fetchDevices, rotateKeys, unblockIp } from '../services/api';
+import {
+  fetchBlocklist,
+  fetchDashboardSummary,
+  fetchDevices,
+  fetchLogs,
+  fetchSessions,
+  rotateKeys,
+  unblockIp,
+} from '../services/api';
 import type { GatewayResult } from '../services/api';
 import type {
   BlocklistResponse,
   DevicesResponse,
+  LogsResponse,
   RotateKeysResponse,
+  SessionsResponse,
   UnblockIpResponse,
 } from '../types';
+import {
+  mockDashboardSummary,
+  mockDevices,
+  mockLogs,
+  mockSessions,
+} from '../services/mock';
 import TerminalConsole from './TerminalConsole';
 
 const terminalMock = vi.hoisted(() => ({
@@ -21,7 +37,10 @@ const terminalMock = vi.hoisted(() => ({
 
 const apiMock = vi.hoisted(() => ({
   fetchBlocklist: vi.fn(),
+  fetchDashboardSummary: vi.fn(),
   fetchDevices: vi.fn(),
+  fetchLogs: vi.fn(),
+  fetchSessions: vi.fn(),
   rotateKeys: vi.fn(),
   unblockIp: vi.fn(),
 }));
@@ -44,7 +63,10 @@ vi.mock('../services/api', async (importOriginal) => {
   return {
     ...actual,
     fetchBlocklist: apiMock.fetchBlocklist,
+    fetchDashboardSummary: apiMock.fetchDashboardSummary,
     fetchDevices: apiMock.fetchDevices,
+    fetchLogs: apiMock.fetchLogs,
+    fetchSessions: apiMock.fetchSessions,
     isMockMode: true,
     rotateKeys: apiMock.rotateKeys,
     unblockIp: apiMock.unblockIp,
@@ -99,11 +121,13 @@ afterEach(() => {
   root = undefined;
   container?.remove();
   container = undefined;
+  vi.unstubAllGlobals();
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(fetchBlocklist).mockResolvedValue(result(blocklist));
+  vi.mocked(fetchDashboardSummary).mockResolvedValue(result(mockDashboardSummary));
   vi.mocked(fetchDevices).mockResolvedValue(result<DevicesResponse>({
     status: 'success',
     data: [{
@@ -117,6 +141,8 @@ beforeEach(() => {
       rate_limit: 100,
     }],
   }));
+  vi.mocked(fetchLogs).mockResolvedValue(result<LogsResponse>(mockLogs));
+  vi.mocked(fetchSessions).mockResolvedValue(result<SessionsResponse>(mockSessions));
   vi.mocked(rotateKeys).mockResolvedValue(result<RotateKeysResponse>({
     status: 'success',
     message: 'Keys rotated.',
@@ -180,5 +206,38 @@ describe('admin terminal', () => {
 
     expect(terminalMock.writeln.mock.calls.flat().join('\n'))
       .toContain('[MOCK] ERROR: VIEW_DEVICES failed. Gateway returned 503');
+  });
+
+  it('generates a sourced report from dashboard APIs and exposes both downloads', async () => {
+    await renderConsole();
+    await click(findButton('Generate Report'));
+
+    expect(fetchDashboardSummary).toHaveBeenCalledOnce();
+    expect(fetchSessions).toHaveBeenCalledTimes(2);
+    expect(fetchDevices).toHaveBeenCalledOnce();
+    expect(fetchBlocklist).toHaveBeenCalledOnce();
+    expect(fetchLogs).toHaveBeenCalledOnce();
+    expect(terminalMock.writeln.mock.calls.flat().join('\n')).toContain('[MOCK] Data source: MOCK');
+    expect(findButton('Download JSON')).toBeDefined();
+    expect(findButton('Download TXT')).toBeDefined();
+  });
+
+  it('downloads the generated report as a Blob', async () => {
+    const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:kairos-report');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    const clickLink = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    await renderConsole();
+    await click(findButton('Generate Report'));
+    await click(findButton('Download JSON'));
+    await click(findButton('Download TXT'));
+
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(createObjectURL.mock.calls[0]?.[0]).toBeInstanceOf(Blob);
+    expect(clickLink).toHaveBeenCalledTimes(2);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:kairos-report');
+    vi.unstubAllGlobals();
+    clickLink.mockRestore();
   });
 });
