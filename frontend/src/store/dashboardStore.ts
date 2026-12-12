@@ -2,22 +2,29 @@ import { create } from 'zustand';
 import { gatewayApi } from '../services/api';
 import { mapGatewayDashboard } from '../services/dashboardMapper';
 import { mockDashboardSnapshot } from '../mockData';
-import { mockActions } from '../services/mock';
+import { mockActions, mockBlocklist, mockLogs } from '../services/mock';
 import { getThreatLevelFromScore } from '../utils/threatLevel';
 import type {
   DashboardGatewayEvent,
   DashboardSnapshot,
   DataMode,
+  BlocklistEntry,
+  GatewayLogEntry,
   ThreatLevel,
 } from '../types';
 
 interface DashboardState {
   snapshot: DashboardSnapshot;
+  blocklist: BlocklistEntry[];
+  logs: GatewayLogEntry[];
   loading: boolean;
   error: string | null;
+  chatbotLoading: boolean;
+  chatbotError: string | null;
   dataMode: DataMode;
   offline: boolean;
   fetchDashboard: () => Promise<void>;
+  fetchChatbotData: () => Promise<void>;
   tickKeyLifetimes: () => void;
   handleGatewayEvent: (event: DashboardGatewayEvent) => void;
 }
@@ -43,10 +50,14 @@ function addEvent(
   return [event, ...snapshot.events].slice(0, 50);
 }
 
-export const useDashboardStore = create<DashboardState>((set) => ({
+export const useDashboardStore = create<DashboardState>((set, get) => ({
   snapshot: mockDashboardSnapshot,
+  blocklist: mockBlocklist.data,
+  logs: mockLogs.data,
   loading: false,
   error: null,
+  chatbotLoading: false,
+  chatbotError: null,
   dataMode: 'mock',
   offline: false,
   fetchDashboard: async () => {
@@ -79,6 +90,38 @@ export const useDashboardStore = create<DashboardState>((set) => ({
       set({
         error: error instanceof Error ? error.message : 'Gateway request failed.',
         loading: false,
+      });
+    }
+  },
+  fetchChatbotData: async () => {
+    set({ chatbotLoading: true, chatbotError: null });
+    await get().fetchDashboard();
+    const dashboardError = get().error;
+    if (dashboardError) {
+      set({ chatbotError: dashboardError, chatbotLoading: false });
+      return;
+    }
+    try {
+      const [blocklist, logs] = await Promise.all([
+        gatewayApi.fetchBlocklist(),
+        gatewayApi.fetchLogs(),
+      ]);
+      const current = get();
+      set({
+        blocklist: blocklist.payload.data,
+        logs: logs.payload.data,
+        dataMode: current.dataMode === 'mock'
+          || blocklist.source === 'mock'
+          || logs.source === 'mock'
+          ? 'mock'
+          : 'live',
+        offline: current.offline || blocklist.offline || logs.offline,
+        chatbotLoading: false,
+      });
+    } catch (error) {
+      set({
+        chatbotError: error instanceof Error ? error.message : 'Gateway request failed.',
+        chatbotLoading: false,
       });
     }
   },

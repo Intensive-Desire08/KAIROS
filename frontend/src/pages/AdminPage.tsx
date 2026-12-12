@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { clearAuthSession } from '../services/auth';
+import AdminChatPanel from '../components/AdminChatPanel';
 
 const TerminalConsole = lazy(() => import('../components/TerminalConsole'));
 
@@ -31,6 +32,7 @@ function AdminPage() {
         <Suspense fallback={<p className="text-sm text-slate-400" role="status">Loading admin terminal…</p>}>
           <TerminalConsole />
         </Suspense>
+        <AdminChatPanel />
       </section>
     </main>
   );

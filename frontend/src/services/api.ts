@@ -35,6 +35,7 @@ import {
   mockLogs,
   mockReport,
   mockRotateKeys,
+  mockRotateSessionKey,
   createMockSessions,
   mockToggleMonitoring,
   mockTopology,
@@ -195,6 +196,15 @@ export const rotateKeys = (): Promise<GatewayResult<RotateKeysResponse>> =>
     () => mockRotateKeys,
   );
 
+export const rotateSessionKey = (sessionId: string): Promise<GatewayResult<RotateKeysResponse>> =>
+  request(
+    () => gatewayClient.post<RotateKeysResponse>(
+      `/api/admin/rotate-keys/${encodeURIComponent(sessionId)}`,
+      undefined,
+    ),
+    () => mockRotateSessionKey(sessionId),
+  );
+
 export const toggleMonitoring = (
   body: ToggleMonitoringRequest,
 ): Promise<GatewayResult<ToggleMonitoringResponse>> =>
@@ -219,5 +229,6 @@ export const gatewayApi = {
   sendChatQuery,
   adminLogin,
   rotateKeys,
+  rotateSessionKey,
   toggleMonitoring,
 };

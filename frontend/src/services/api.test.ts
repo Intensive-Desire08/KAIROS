@@ -90,6 +90,21 @@ describe('gateway API mock handling', () => {
     );
   });
 
+  it('rotates a specific session through its authenticated gateway endpoint', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    post.mockResolvedValue({
+      data: { status: 'success', message: 'Session key rotated.', rotated: ['session/1'] },
+    });
+    const { rotateSessionKey } = await import('./api');
+
+    await rotateSessionKey('session/1');
+
+    expect(post).toHaveBeenCalledWith(
+      '/api/admin/rotate-keys/session%2F1',
+      undefined,
+    );
+  });
+
   it('clears the stored session and emits auth expiry when the gateway returns 401', async () => {
     vi.stubEnv('VITE_USE_MOCK', 'false');
     await import('./api');

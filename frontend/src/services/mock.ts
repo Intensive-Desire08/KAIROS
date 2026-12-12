@@ -295,6 +295,12 @@ export const mockRotateKeys: RotateKeysResponse = {
   rotated: mockSessions.data.map((session) => session.session_id),
 };
 
+export const mockRotateSessionKey = (sessionId: string): RotateKeysResponse => ({
+  status: 'success',
+  message: `Key rotated for session ${sessionId}`,
+  rotated: [sessionId],
+});
+
 export const mockToggleMonitoring = (request: ToggleMonitoringRequest): ToggleMonitoringResponse => ({
   status: 'success',
   message: `Monitoring ${request.enabled ? 'enabled' : 'disabled'}`,
