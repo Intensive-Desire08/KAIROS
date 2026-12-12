@@ -232,8 +232,8 @@ export interface DashboardSnapshot {
   devices: DeviceHealth[];
   heatmap: HeatmapPoint[];
   actions: ActionEntry[];
-  topology: { id: string; x: number; y: number; label: string; type: 'gateway' | 'ml' | 'policy' | 'device' | 'sensor' }[];
-  connections: { from: string; to: string; strength: number }[];
+  topology: TopologyNode[];
+  connections: TopologyEdge[];
 }
 
 export interface GatewaySummaryUpdate {

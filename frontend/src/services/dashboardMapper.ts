@@ -73,16 +73,6 @@ export function mapGatewayDashboard(
         : `Threat score elevated for session ${session.session_id}`,
     }));
 
-  const topology = topologyResponse.nodes.map((node, index, nodes) => {
-    const angle = (2 * Math.PI * index) / Math.max(nodes.length, 1);
-    return {
-      id: node.id,
-      x: 50 + 36 * Math.cos(angle),
-      y: 50 + 36 * Math.sin(angle),
-      label: node.id,
-      type: 'device' as const,
-    };
-  });
   const systemLevel = getThreatLevelFromScore(summary.max_threat_score);
 
   return {
@@ -103,11 +93,7 @@ export function mapGatewayDashboard(
     devices,
     heatmap: heatmapResponse,
     actions,
-    topology,
-    connections: topologyResponse.edges.map((edge) => ({
-      from: edge.source,
-      to: edge.target,
-      strength: edge.threat_score,
-    })),
+    topology: topologyResponse.nodes,
+    connections: topologyResponse.edges,
   };
 }

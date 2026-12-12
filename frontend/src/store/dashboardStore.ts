@@ -225,16 +225,18 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
           const exists = snapshot.sessions.some(
             (session) => session.sessionId === payload.session_id,
           );
-          const topology = [...snapshot.topology];
+          const topology = snapshot.topology.map((node) =>
+            !exists && (node.id === payload.source || node.id === payload.target)
+              ? { ...node, sessions: node.sessions + 1, status: 'online' }
+              : node,
+          );
           for (const id of [payload.source, payload.target]) {
             if (!topology.some((node) => node.id === id)) {
-              const angle = (2 * Math.PI * topology.length) / Math.max(topology.length + 1, 1);
               topology.push({
                 id,
-                x: 50 + 36 * Math.cos(angle),
-                y: 50 + 36 * Math.sin(angle),
-                label: id,
                 type: 'device',
+                status: 'online',
+                sessions: 1,
               });
             }
           }
@@ -264,14 +266,16 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
               ],
               topology,
               connections: snapshot.connections.some(
-                (connection) => connection.from === payload.source
-                  && connection.to === payload.target,
+                (connection) => connection.session_id === payload.session_id,
               )
                 ? snapshot.connections
                 : [...snapshot.connections, {
-                  from: payload.source,
-                  to: payload.target,
-                  strength: 0,
+                  source: payload.source,
+                  target: payload.target,
+                  session_id: payload.session_id,
+                  threat_score: 0,
+                  level: 'green',
+                  attack_label: null,
                 }],
             },
           };
@@ -293,10 +297,16 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
               sessions: snapshot.sessions.filter(
                 (session) => session.sessionId !== payload.session_id,
               ),
+              topology: terminated
+                ? snapshot.topology.map((node) =>
+                  node.id === terminated.source || node.id === terminated.target
+                    ? { ...node, sessions: Math.max(0, node.sessions - 1) }
+                    : node,
+                )
+                : snapshot.topology,
               connections: terminated
                 ? snapshot.connections.filter(
-                  (connection) => connection.from !== terminated.source
-                    || connection.to !== terminated.target,
+                  (connection) => connection.session_id !== payload.session_id,
                 )
                 : snapshot.connections,
             },
