@@ -4,6 +4,7 @@
   "description": "KAIROS Cryptographic Gateway — Node.js Gateway + Dynamic Threat Response Engine",
   "main": "server.js",
   "scripts": {
+    "start": "node server.js",
     "test": "jest",
     "test:watch": "jest --watch",
     "lint": "eslint src/"
@@ -12,6 +13,7 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
+    "express": "^4.19.2",
     "ws": "^8.16.0"
   },
   "devDependencies": {
