@@ -7,6 +7,13 @@ const express = require('express');
 const { config } = require('./src/config');
 const { createLogger } = require('./src/logger');
 const { EntropyClient, CryptoEngine } = require('./src/crypto');
+const { DeviceRegistry } = require('./src/devices');
+const { SessionManager } = require('./src/sessions');
+const { FeatureExtractor } = require('./src/monitoring');
+const { MLClient } = require('./src/ml');
+const { GatewayPipeline } = require('./src/gateway');
+const { GatewayWebSocketServer } = require('./src/websocket');
+const { createApiRouter } = require('./src/api');
 
 function createApp(deps = {}) {
   const cfg = deps.config || config;
@@ -20,6 +27,39 @@ function createApp(deps = {}) {
     logger,
   });
   const cryptoEngine = deps.cryptoEngine || new CryptoEngine({ entropyClient });
+  const deviceRegistry = deps.deviceRegistry || new DeviceRegistry({
+    filePath: path.resolve(__dirname, cfg.data.device_registry_path),
+  });
+  const sessionManager = deps.sessionManager || new SessionManager({
+    defaultLifetimeSeconds: cfg.session.default_lifetime_seconds,
+    maxLifetimeSeconds: cfg.session.max_lifetime_seconds,
+    cleanupIntervalSeconds: cfg.session.cleanup_interval_seconds,
+    logger,
+  });
+  const featureExtractor = deps.featureExtractor || new FeatureExtractor();
+  const mlClient = deps.mlClient || new MLClient({
+    url: cfg.ml.url,
+    timeoutMs: cfg.ml.timeout_ms,
+    fallbackScore: cfg.ml.fallback_score,
+    degradationThreshold: cfg.ml.degradation_threshold,
+    logger,
+  });
+  const webSocketServer = deps.webSocketServer || new GatewayWebSocketServer({
+    logger,
+    maxMessageSizeBytes: cfg.websocket.max_message_size_bytes,
+    pingIntervalSeconds: cfg.websocket.ping_interval_seconds,
+  });
+  const pipeline = deps.pipeline || new GatewayPipeline({
+    logger,
+    sessionManager,
+    deviceRegistry,
+    cryptoEngine,
+    entropyClient,
+    webSocketServer,
+    featureExtractor,
+    mlClient,
+  });
+  webSocketServer.pipeline = pipeline;
 
   const app = express();
   const startedAt = Date.now();
@@ -54,16 +94,33 @@ function createApp(deps = {}) {
       },
       dependencies: {
         entropy: entropyStatus,
-        ml: { url: cfg.ml.url },
+        ml: mlClient.getStatus(),
       },
+      activeSessions: sessionManager.getActiveCount(),
+      connectedWebSockets: webSocketServer.getConnectedCount(),
       timestamp: new Date().toISOString(),
     });
   });
+
+  app.use('/api', createApiRouter({
+    deviceRegistry,
+    sessionManager,
+    entropyClient,
+    pipeline,
+    webSocketServer,
+    logger,
+  }));
 
   app.locals.config = cfg;
   app.locals.logger = logger;
   app.locals.entropyClient = entropyClient;
   app.locals.cryptoEngine = cryptoEngine;
+  app.locals.deviceRegistry = deviceRegistry;
+  app.locals.sessionManager = sessionManager;
+  app.locals.featureExtractor = featureExtractor;
+  app.locals.mlClient = mlClient;
+  app.locals.pipeline = pipeline;
+  app.locals.webSocketServer = webSocketServer;
 
   return app;
 }
@@ -72,6 +129,9 @@ function startServer(deps = {}) {
   const app = createApp(deps);
   const { port, host } = app.locals.config.gateway;
   const server = http.createServer(app);
+
+  app.locals.webSocketServer.attach(server);
+  app.locals.sessionManager.startCleanupTimer();
 
   server.listen(port, host, () => {
     app.locals.logger.info('KAIROS Gateway listening', { host, port });
