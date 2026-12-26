@@ -1,20 +1,29 @@
 'use strict';
 
+const crypto = require('crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const DASHBOARD_ID = '__dashboard__';
+const MONITOR_ID = '__monitor__';
 
 class GatewayWebSocketServer {
   constructor(options = {}) {
     this.server = options.server || null;
     this.logger = options.logger || null;
     this.pipeline = options.pipeline || null;
+    this.eventBus = options.eventBus || null;
     this.maxPayload = options.maxMessageSizeBytes || 1048576;
     this.pingIntervalMs = (options.pingIntervalSeconds || 30) * 1000;
 
     this.wss = null;
     this.clients = new Map(); // deviceId -> Set<WebSocket>
     this._pingTimer = null;
+  }
+
+  _emit(payload) {
+    if (this.eventBus) {
+      this.eventBus.emitEvent(payload);
+    }
   }
 
   attach(server = this.server) {
@@ -27,6 +36,12 @@ class GatewayWebSocketServer {
       maxPayload: this.maxPayload,
     });
 
+    if (this.eventBus) {
+      this.eventBus.on('event', (entry) => {
+        this.broadcastMonitor(entry);
+      });
+    }
+
     this.wss.on('connection', (ws, req) => {
       const url = new URL(req.url || '/', 'http://127.0.0.1');
       const deviceId = url.searchParams.get('deviceId');
@@ -34,6 +49,14 @@ class GatewayWebSocketServer {
 
       if (deviceId) {
         this._registerSocket(deviceId, ws);
+        if (deviceId !== MONITOR_ID) {
+          this._emit({
+            category: 'SYSTEM',
+            event: 'WS_CONNECTED',
+            direction: 'incoming',
+            deviceId,
+          });
+        }
       }
 
       ws.on('pong', () => {
@@ -45,7 +68,16 @@ class GatewayWebSocketServer {
       });
 
       ws.on('close', () => {
+        const id = ws.deviceId;
         this._unregisterSocket(ws);
+        if (id && id !== MONITOR_ID) {
+          this._emit({
+            category: 'SYSTEM',
+            event: 'WS_DISCONNECTED',
+            direction: 'internal',
+            deviceId: id,
+          });
+        }
       });
 
       ws.on('error', (err) => {
@@ -112,38 +144,112 @@ class GatewayWebSocketServer {
       return;
     }
 
-    if (msg.type === 'data' && this.pipeline && msg.sessionId) {
-      const result = await this.pipeline.processTraffic({
-        sessionId: msg.sessionId,
-        source: ws.deviceId || msg.source || 'unknown',
-        target: msg.target || 'unknown',
-        sourceIP,
-        byteLength: raw.length,
-        direction: 'inbound',
-        protocol: 'websocket',
+    if (msg.type === 'message_ack' && msg.message_id) {
+      this._emit({
+        category: 'MESSAGE',
+        event: 'MESSAGE_ACK',
+        direction: 'incoming',
+        deviceId: ws.deviceId || null,
+        sessionId: msg.session_id || null,
+        messageId: msg.message_id,
+        details: { from: ws.deviceId || null, to: msg.source_device || null },
+      });
+      if (msg.source_device) {
+        await this.notifyDevice(msg.source_device, {
+          type: 'message_ack',
+          message_id: msg.message_id,
+          session_id: msg.session_id || null,
+          acknowledged_by: ws.deviceId || null,
+          timestamp: new Date().toISOString(),
+        });
+      }
+      return;
+    }
+
+    if ((msg.type === 'data' || msg.type === 'device_message') && (msg.sessionId || msg.session_id)) {
+      const sessionId = msg.sessionId || msg.session_id;
+      const source = ws.deviceId || msg.source || msg.source_device || 'unknown';
+      const target = msg.target || msg.destination_device || 'unknown';
+      const messageId = msg.message_id || msg.messageId || `MSG-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+      this._emit({
+        category: 'MESSAGE',
+        event: 'MESSAGE_RECEIVED',
+        direction: 'incoming',
+        deviceId: source,
+        sessionId,
+        messageId,
+        details: { target, bytes: raw.length },
       });
 
+      let result = { allowed: true, threat: null, actions: [] };
+      if (this.pipeline) {
+        result = await this.pipeline.processTraffic({
+          sessionId,
+          source,
+          target,
+          sourceIP,
+          byteLength: raw.length,
+          direction: 'inbound',
+          protocol: 'websocket',
+        });
+      }
+
       if (!result.allowed) {
+        this._emit({
+          category: 'SECURITY',
+          event: 'MESSAGE_BLOCKED',
+          direction: 'outgoing',
+          deviceId: source,
+          sessionId,
+          messageId,
+          details: { reason: result.reason || 'policy_block' },
+        });
         ws.send(JSON.stringify({
           type: 'error',
+          message_id: messageId,
           error: 'Traffic blocked by policy',
           reason: result.reason || 'policy_block',
         }));
         return;
       }
 
-      if (msg.target) {
-        await this.notifyDevice(msg.target, {
-          type: 'data',
-          session_id: msg.sessionId,
-          source: ws.deviceId || msg.source,
+      // Confirm acceptance to sender (distinct from forwarding/ack)
+      ws.send(JSON.stringify({
+        type: 'message_accepted',
+        message_id: messageId,
+        session_id: sessionId,
+        timestamp: new Date().toISOString(),
+      }));
+
+      if (target && target !== 'unknown') {
+        const delivered = await this.notifyDevice(target, {
+          type: 'device_message',
+          message_id: messageId,
+          session_id: sessionId,
+          source_device: source,
+          destination_device: target,
           payload: msg.payload,
+          timestamp: new Date().toISOString(),
         });
+
+        if (delivered) {
+          this._emit({
+            category: 'MESSAGE',
+            event: 'MESSAGE_FORWARDED',
+            direction: 'outgoing',
+            deviceId: target,
+            sessionId,
+            messageId,
+            details: { source, target },
+          });
+        }
       }
 
       this.broadcastDashboard({
         type: 'threat_update',
-        sessionId: msg.sessionId,
+        sessionId,
+        messageId,
         threat: result.threat,
         actions: result.actions.map((a) => a.type),
       });
@@ -180,9 +286,17 @@ class GatewayWebSocketServer {
     });
   }
 
+  broadcastMonitor(event) {
+    return this.notifyDevice(MONITOR_ID, {
+      type: 'gateway_event',
+      event,
+    });
+  }
+
   getConnectedCount() {
     let count = 0;
-    for (const set of this.clients.values()) {
+    for (const [id, set] of this.clients.entries()) {
+      if (id === MONITOR_ID) continue;
       count += set.size;
     }
     return count;
@@ -204,4 +318,5 @@ class GatewayWebSocketServer {
 module.exports = {
   GatewayWebSocketServer,
   DASHBOARD_ID,
+  MONITOR_ID,
 };

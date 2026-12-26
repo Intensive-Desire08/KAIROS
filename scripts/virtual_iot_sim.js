@@ -1,0 +1,531 @@
+'use strict';
+
+/**
+ * KAIROS — Virtual IoT Device Simulator (VirtualIoTSim)
+ * Manages multiple persistent Ed25519 virtual IoT devices communicating with
+ * the actual running KAIROS Gateway over REST + WebSocket.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const readline = require('readline');
+
+const NODEJS_DIR = path.resolve(__dirname, '..', 'nodejs');
+const WebSocket = require(path.join(NODEJS_DIR, 'node_modules', 'ws'));
+
+const DEFAULT_GATEWAY_HOST = process.env.GATEWAY_HOST || '127.0.0.1';
+const DEFAULT_GATEWAY_PORT = Number(process.env.GATEWAY_PORT || 3000);
+const STORE_PATH = path.resolve(__dirname, 'data', 'virtual_devices.json');
+
+const USE_COLOR = !process.env.NO_COLOR;
+const C = {
+  reset: USE_COLOR ? '\x1b[0m' : '',
+  green: USE_COLOR ? '\x1b[32m' : '',
+  bright: USE_COLOR ? '\x1b[92m' : '',
+  yellow: USE_COLOR ? '\x1b[33m' : '',
+  red: USE_COLOR ? '\x1b[31m' : '',
+  cyan: USE_COLOR ? '\x1b[36m' : '',
+  dim: USE_COLOR ? '\x1b[2m' : '',
+};
+
+const badge = {
+  ok: `${C.bright}[OK]${C.reset}`,
+  fail: `${C.red}[FAIL]${C.reset}`,
+  warn: `${C.yellow}[WARN]${C.reset}`,
+  online: `${C.bright}[ONLINE]${C.reset}`,
+  offline: `${C.red}[OFFLINE]${C.reset}`,
+  info: `${C.cyan}[INFO]${C.reset}`,
+};
+
+class DeviceStore {
+  constructor(filePath = STORE_PATH) {
+    this.filePath = filePath;
+    this.devices = new Map();
+    this._load();
+  }
+
+  _load() {
+    try {
+      if (!fs.existsSync(this.filePath)) return;
+      const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
+      for (const [id, rec] of Object.entries(raw.devices || {})) {
+        this.devices.set(id, rec);
+      }
+    } catch (_err) {
+      // ignore corrupt file
+    }
+  }
+
+  _save() {
+    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
+    fs.writeFileSync(
+      this.filePath,
+      JSON.stringify({ devices: Object.fromEntries(this.devices.entries()) }, null, 2),
+      'utf8'
+    );
+  }
+
+  create(name, type = 'sensor', customId = null) {
+    const id = customId || `SENSOR_${String(this.devices.size + 1).padStart(3, '0')}`;
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', {
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    const record = {
+      deviceId: id,
+      name: name || id,
+      type,
+      publicKey,
+      privateKey,
+      createdAt: new Date().toISOString(),
+      registered: false,
+      authenticated: false,
+      sessionId: null,
+      suite: null,
+      expiresAt: null,
+    };
+    this.devices.set(id, record);
+    this._save();
+    return record;
+  }
+
+  get(id) {
+    return this.devices.get(id) || null;
+  }
+
+  update(id, patch) {
+    const rec = this.devices.get(id);
+    if (!rec) return null;
+    Object.assign(rec, patch);
+    this._save();
+    return rec;
+  }
+
+  list() {
+    return Array.from(this.devices.values());
+  }
+}
+
+class VirtualIoTSimulator {
+  constructor(options = {}) {
+    this.host = options.host || DEFAULT_GATEWAY_HOST;
+    this.port = options.port || DEFAULT_GATEWAY_PORT;
+    this.store = options.store || new DeviceStore(options.storePath || STORE_PATH);
+    this.sockets = new Map(); // deviceId -> WebSocket
+    this.history = [];
+    this.events = [];
+    this.inbox = new Map(); // deviceId -> Array<msg>
+  }
+
+  get baseUrl() {
+    return `http://${this.host}:${this.port}`;
+  }
+
+  get wsUrl() {
+    return `ws://${this.host}:${this.port}`;
+  }
+
+  _logEvent(event, deviceId = null, details = {}) {
+    const entry = {
+      timestamp: new Date().toISOString(),
+      event,
+      deviceId,
+      details,
+    };
+    this.events.push(entry);
+    if (this.events.length > 300) this.events.shift();
+    return entry;
+  }
+
+  async _http(route, method = 'GET', body = undefined) {
+    const headers = { Accept: 'application/json' };
+    const init = { method, headers };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    const res = await fetch(`${this.baseUrl}${route}`, init);
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : {};
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  async checkGatewayHealth() {
+    try {
+      const r = await this._http('/health');
+      return r.ok;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  async registerDevice(deviceId) {
+    const dev = this.store.get(deviceId);
+    if (!dev) throw new Error(`Unknown virtual device: ${deviceId}`);
+    const r = await this._http('/api/device/register', 'POST', {
+      deviceId: dev.deviceId,
+      publicKey: dev.publicKey,
+      metadata: { name: dev.name, role: dev.type },
+    });
+    if (r.ok) {
+      this.store.update(deviceId, { registered: true });
+      this._logEvent('REGISTER_SUCCESS', deviceId, { requestId: r.data.requestId });
+    }
+    return r;
+  }
+
+  async authenticateDevice(deviceId, { tamperSignature = false } = {}) {
+    const dev = this.store.get(deviceId);
+    if (!dev) throw new Error(`Unknown virtual device: ${deviceId}`);
+    const ch = await this._http('/api/device/challenge', 'POST', { deviceId });
+    if (!ch.ok) return ch;
+
+    this._logEvent('CHALLENGE_RECEIVED', deviceId, { challengeId: ch.data.challengeId });
+    let sig = crypto.sign(null, Buffer.from(ch.data.nonce, 'utf8'), dev.privateKey).toString('base64');
+    if (tamperSignature) {
+      sig = Buffer.from('tampered-invalid-signature').toString('base64');
+    }
+
+    const auth = await this._http('/api/device/authenticate', 'POST', {
+      deviceId,
+      signature: sig,
+    });
+    if (auth.ok && auth.data.authenticated) {
+      this.store.update(deviceId, { authenticated: true });
+      this._logEvent('AUTH_SUCCESS', deviceId, { challengeId: auth.data.challengeId });
+    } else {
+      this._logEvent('AUTH_FAILED', deviceId, { reason: auth.data.reason });
+    }
+    return auth;
+  }
+
+  async establishSession(sourceDevice, targetDevice) {
+    const r = await this._http('/api/session/request', 'POST', {
+      sourceDevice,
+      targetDevice,
+    });
+    if (r.ok) {
+      this.store.update(sourceDevice, {
+        sessionId: r.data.sessionId,
+        suite: r.data.suite || 'KAIROS-HYBRID-01',
+        expiresAt: r.data.expiresAt,
+      });
+      this._logEvent('SESSION_ESTABLISHED', sourceDevice, {
+        sessionId: r.data.sessionId,
+        targetDevice,
+      });
+    }
+    return r;
+  }
+
+  async connectWebSocket(deviceId) {
+    if (this.sockets.has(deviceId)) return true;
+    const url = `${this.wsUrl}?deviceId=${encodeURIComponent(deviceId)}`;
+    const ws = new WebSocket(url);
+
+    await new Promise((resolve, reject) => {
+      const onOpen = () => {
+        ws.off('error', onError);
+        resolve();
+      };
+      const onError = (err) => {
+        ws.off('open', onOpen);
+        reject(err);
+      };
+      ws.once('open', onOpen);
+      ws.once('error', onError);
+    });
+
+    ws.on('message', (raw) => {
+      let msg;
+      try {
+        msg = JSON.parse(raw.toString('utf8'));
+      } catch (_err) {
+        return;
+      }
+
+      if (msg.type === 'device_message') {
+        if (!this.inbox.has(deviceId)) this.inbox.set(deviceId, []);
+        this.inbox.get(deviceId).push(msg);
+        this.history.push({ direction: 'IN', deviceId, ...msg });
+        this._logEvent('MESSAGE_RECEIVED', deviceId, {
+          messageId: msg.message_id,
+          source: msg.source_device,
+        });
+        // Send explicit delivery acknowledgement back to sender via Gateway
+        ws.send(JSON.stringify({
+          type: 'message_ack',
+          message_id: msg.message_id,
+          session_id: msg.session_id,
+          source_device: msg.source_device,
+        }));
+      } else if (msg.type === 'message_accepted') {
+        this._logEvent('MESSAGE_ACCEPTED', deviceId, { messageId: msg.message_id });
+      } else if (msg.type === 'message_ack') {
+        this._logEvent('MESSAGE_ACK', deviceId, {
+          messageId: msg.message_id,
+          acknowledgedBy: msg.acknowledged_by,
+        });
+      }
+    });
+
+    ws.on('close', () => {
+      this.sockets.delete(deviceId);
+      this._logEvent('WS_DISCONNECTED', deviceId);
+    });
+
+    this.sockets.set(deviceId, ws);
+    this._logEvent('WS_CONNECTED', deviceId);
+    return true;
+  }
+
+  sendMessage(sourceDevice, destinationDevice, text, { sessionId = null } = {}) {
+    const ws = this.sockets.get(sourceDevice);
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      throw new Error(`Device '${sourceDevice}' is not connected via WebSocket`);
+    }
+    const dev = this.store.get(sourceDevice);
+    const sid = sessionId || (dev && dev.sessionId) || 'NO-SESSION';
+    const messageId = `MSG-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+    const envelope = {
+      type: 'device_message',
+      message_id: messageId,
+      source_device: sourceDevice,
+      destination_device: destinationDevice,
+      session_id: sid,
+      timestamp: new Date().toISOString(),
+      payload: text,
+      metadata: {},
+    };
+
+    ws.send(JSON.stringify(envelope));
+    this.history.push({ direction: 'OUT', deviceId: sourceDevice, ...envelope });
+    this._logEvent('MESSAGE_SENT', sourceDevice, {
+      messageId,
+      sessionId: sid,
+      destination: destinationDevice,
+    });
+    return envelope;
+  }
+
+  disconnect(deviceId) {
+    const ws = this.sockets.get(deviceId);
+    if (!ws) return false;
+    ws.close();
+    this.sockets.delete(deviceId);
+    return true;
+  }
+
+  disconnectAll() {
+    for (const ws of this.sockets.values()) {
+      try { ws.close(); } catch (_e) {}
+    }
+    this.sockets.clear();
+  }
+}
+
+async function runCli() {
+  const sim = new VirtualIoTSimulator();
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const ask = (p) => new Promise((r) => rl.question(`${C.green}${p}${C.reset}`, (a) => r(a.trim())));
+  const pause = () => ask('\nPress Enter to continue...');
+  let selectedId = null;
+
+  const ensureSelected = async () => {
+    if (selectedId && sim.store.get(selectedId)) return selectedId;
+    const list = sim.store.list();
+    if (list.length === 0) return null;
+    selectedId = list[0].deviceId;
+    return selectedId;
+  };
+
+  try {
+    while (true) {
+      const online = await sim.checkGatewayHealth();
+      console.log(`${C.bright}
+========================================================
+         KAIROS -- VIRTUAL IoT DEVICE SIMULATOR
+========================================================${C.reset}
+ Gateway Address : ${sim.host}:${sim.port}
+ Connection      : ${online ? badge.online : badge.offline}
+ Selected Device : ${selectedId || '(none)'}
+
+ DEVICE MANAGEMENT
+ [1]  Create New Virtual Device
+ [2]  View All Virtual Devices
+ [3]  Select / Manage Device
+ [4]  Register Device with Gateway
+ [5]  Authenticate Device (Ed25519 Challenge-Response)
+ [6]  Establish Secure Session
+
+ COMMUNICATION
+ [7]  Connect Device via WebSocket
+ [8]  Send Message
+ [9]  Receive / Inspect Messages
+ [10] Disconnect Device
+ [11] View Message History
+
+ SIMULATION
+ [12] Multi-Device Communication Setup (3 devices)
+ [13] Simulate Malicious Device
+ [14] Simulate Invalid Authentication
+ [15] Simulate Invalid / Expired Session
+ [16] Generate Continuous Telemetry (5 msgs)
+
+ MONITORING
+ [17] Live Device Event Monitor
+ [18] Device and Session Status
+
+ [0]  Exit
+`);
+      const ch = await ask('Enter choice > ');
+
+      if (ch === '0') break;
+      try {
+        if (ch === '1') {
+          const id = (await ask('Device ID (blank=auto): ')) || null;
+          const name = (await ask('Device Name [Temperature Sensor]: ')) || 'Temperature Sensor';
+          const type = (await ask('Device Type [sensor]: ')) || 'sensor';
+          const rec = sim.store.create(name, type, id);
+          selectedId = rec.deviceId;
+          console.log(`${badge.ok} Created ${rec.deviceId} with persistent Ed25519 identity (private key hidden).`);
+        } else if (ch === '2') {
+          const list = sim.store.list();
+          if (list.length === 0) console.log('No devices yet.');
+          for (const d of list) {
+            const wsUp = sim.sockets.has(d.deviceId) ? 'WS:UP' : 'WS:DOWN';
+            console.log(`  ${d.deviceId.padEnd(12)} | ${d.type.padEnd(10)} | reg=${d.registered} | auth=${d.authenticated} | ${wsUp} | sid=${d.sessionId || '-'}`);
+          }
+        } else if (ch === '3') {
+          const id = await ask('Enter Device ID to select: ');
+          if (sim.store.get(id)) {
+            selectedId = id;
+            console.log(`${badge.ok} Selected ${id}`);
+          } else console.log(`${badge.warn} Device not found.`);
+        } else if (ch === '4') {
+          const id = await ensureSelected();
+          if (!id) console.log(`${badge.warn} Create a device first.`);
+          else {
+            const r = await sim.registerDevice(id);
+            console.log(r.ok ? `${badge.ok} Registered ${id} (req=${r.data.requestId})` : `${badge.fail} ${r.data.error || r.status}`);
+          }
+        } else if (ch === '5') {
+          const id = await ensureSelected();
+          if (!id) console.log(`${badge.warn} Create a device first.`);
+          else {
+            const r = await sim.authenticateDevice(id);
+            console.log(r.ok ? `${badge.ok} Authenticated ${id} (challenge=${r.data.challengeId})` : `${badge.fail} ${r.data.reason || r.data.error}`);
+          }
+        } else if (ch === '6') {
+          const src = await ensureSelected();
+          if (!src) console.log(`${badge.warn} Create a device first.`);
+          else {
+            const dst = (await ask('Destination Device [gateway]: ')) || 'gateway';
+            const r = await sim.establishSession(src, dst);
+            console.log(r.ok ? `${badge.ok} Session ${r.data.sessionId} (${r.data.suite}) expires ${r.data.expiresAt}` : `${badge.fail} ${r.data.error}`);
+          }
+        } else if (ch === '7') {
+          const id = await ensureSelected();
+          if (!id) console.log(`${badge.warn} Create a device first.`);
+          else {
+            await sim.connectWebSocket(id);
+            console.log(`${badge.ok} ${id} connected via WebSocket.`);
+          }
+        } else if (ch === '8') {
+          const src = await ensureSelected();
+          if (!src) console.log(`${badge.warn} Create a device first.`);
+          else {
+            const dst = (await ask('Destination Device [SENSOR_002]: ')) || 'SENSOR_002';
+            const msg = await ask('Enter message: ');
+            const env = sim.sendMessage(src, dst, msg);
+            console.log(`${badge.ok} Sent ${env.message_id} (session=${env.session_id}) -> ${dst}`);
+          }
+        } else if (ch === '9') {
+          const id = await ensureSelected();
+          const msgs = (id && sim.inbox.get(id)) || [];
+          if (msgs.length === 0) console.log('No incoming messages.');
+          for (const m of msgs) {
+            console.log(`  [IN] from=${m.source_device} msg=${m.message_id} payload="${m.payload}"`);
+          }
+        } else if (ch === '10') {
+          const id = await ensureSelected();
+          console.log(id && sim.disconnect(id) ? `${badge.ok} Disconnected ${id}` : `${badge.warn} Not connected.`);
+        } else if (ch === '11') {
+          for (const h of sim.history.slice(-20)) {
+            console.log(`  [${h.direction}] ${h.deviceId} ${h.message_id || ''} "${h.payload || ''}"`);
+          }
+        } else if (ch === '12') {
+          const ids = ['SENSOR_001', 'SENSOR_002', 'SENSOR_003'];
+          for (const id of ids) {
+            if (!sim.store.get(id)) sim.store.create(id, 'sensor', id);
+            await sim.registerDevice(id);
+            await sim.authenticateDevice(id);
+            await sim.connectWebSocket(id);
+          }
+          await sim.establishSession('SENSOR_001', 'SENSOR_002');
+          console.log(`${badge.ok} SENSOR_001, SENSOR_002, SENSOR_003 registered, authenticated, and connected!`);
+        } else if (ch === '13') {
+          const id = await ensureSelected();
+          if (id) {
+            const ws = sim.sockets.get(id);
+            if (ws) ws.send('{malformed-json');
+            console.log(`${badge.warn} Sent malformed JSON payload from ${id}.`);
+          }
+        } else if (ch === '14') {
+          const id = await ensureSelected();
+          if (!id) console.log(`${badge.warn} Create a device first.`);
+          else {
+            const r = await sim.authenticateDevice(id, { tamperSignature: true });
+            console.log(!r.ok ? `${badge.ok} Gateway rejected invalid signature (${r.data.reason})` : `${badge.fail} Should have failed!`);
+          }
+        } else if (ch === '15') {
+          const id = await ensureSelected();
+          if (id && sim.sockets.has(id)) {
+            sim.sendMessage(id, 'SENSOR_002', 'invalid-session-probe', { sessionId: 'KRS-INVALID' });
+            console.log(`${badge.info} Sent message with invalid session ID KRS-INVALID.`);
+          } else console.log(`${badge.warn} Connect a device first.`);
+        } else if (ch === '16') {
+          const id = await ensureSelected();
+          if (id && sim.sockets.has(id)) {
+            const dst = (await ask('Destination [SENSOR_002]: ')) || 'SENSOR_002';
+            for (let i = 1; i <= 5; i++) {
+              const env = sim.sendMessage(id, dst, `Telemetry sample #${i} temp=${(22 + i * 0.4).toFixed(1)}C`);
+              console.log(`  Sent ${env.message_id} (#${i})`);
+              await new Promise((r) => setTimeout(r, 150));
+            }
+          } else console.log(`${badge.warn} Connect a device first.`);
+        } else if (ch === '17') {
+          for (const e of sim.events.slice(-20)) {
+            console.log(`  [${e.timestamp.slice(11, 23)}] ${e.event} device=${e.deviceId || '-'} ${JSON.stringify(e.details)}`);
+          }
+        } else if (ch === '18') {
+          for (const d of sim.store.list()) {
+            console.log(`  ${d.deviceId}: reg=${d.registered} auth=${d.authenticated} ws=${sim.sockets.has(d.deviceId)} session=${d.sessionId || 'none'}`);
+          }
+        } else {
+          console.log(`${badge.warn} Invalid choice.`);
+        }
+      } catch (err) {
+        console.log(`${badge.fail} ${err.message}`);
+      }
+      await pause();
+    }
+  } finally {
+    sim.disconnectAll();
+    rl.close();
+  }
+}
+
+if (require.main === module) {
+  runCli().catch((err) => {
+    console.error(`${badge.fail} ${err.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  DeviceStore,
+  VirtualIoTSimulator,
+};

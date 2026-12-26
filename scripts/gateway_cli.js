@@ -841,6 +841,104 @@ async function menuValidationSuite() {
 }
 
 // ============================================================================
+// [13] Live Gateway Event Monitor (streams from actual running Gateway)
+// ============================================================================
+async function menuLiveEventMonitor() {
+  printSection('[13] LIVE GATEWAY EVENT MONITOR');
+  const filterCat = (await ask('Filter category (blank=ALL, e.g. DEVICE/AUTH/SESSION/MESSAGE/SECURITY/SYSTEM): ')).toUpperCase();
+  const filterDev = await ask('Filter device ID (blank=ALL): ');
+  const wsUrl = `ws://127.0.0.1:${config.gateway.port}?deviceId=__monitor__`;
+
+  console.log(`\n${badge.info} Connecting to ${wsUrl} ...`);
+  console.log(`${C.dim}Press Enter to stop monitoring.${C.reset}\n`);
+
+  await new Promise((resolve) => {
+    const ws = new WebSocket(wsUrl);
+    let closed = false;
+
+    const finish = () => {
+      if (closed) return;
+      closed = true;
+      try { ws.close(); } catch (_e) {}
+      process.stdin.removeListener('data', onKey);
+      resolve();
+    };
+
+    const onKey = () => finish();
+    process.stdin.once('data', onKey);
+
+    ws.on('open', () => {
+      console.log(`${badge.online} Live event monitor attached. Waiting for Gateway events...`);
+    });
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString('utf8'));
+        const e = msg.event;
+        if (!e) return;
+        if (filterCat && e.category !== filterCat) return;
+        if (filterDev && e.deviceId !== filterDev) return;
+
+        const time = e.timestamp ? e.timestamp.slice(11, 23) : '';
+        console.log(`${C.brightGreen}[${time}] [${e.category}] ${e.event}${C.reset}`);
+        if (e.deviceId) console.log(`  Device     : ${e.deviceId}`);
+        if (e.sessionId) console.log(`  Session ID : ${e.sessionId}`);
+        if (e.messageId) console.log(`  Message ID : ${e.messageId}`);
+        if (e.requestId) console.log(`  Request ID : ${e.requestId}`);
+        if (e.details && Object.keys(e.details).length > 0) {
+          console.log(`  Details    : ${JSON.stringify(e.details)}`);
+        }
+      } catch (_err) {
+        // ignore malformed event frames
+      }
+    });
+
+    ws.on('error', (err) => {
+      console.log(`${badge.offline} Could not connect to live Gateway WebSocket: ${err.message}`);
+      finish();
+    });
+
+    ws.on('close', () => {
+      if (!closed) {
+        console.log(`${badge.warn} Live monitor disconnected.`);
+        finish();
+      }
+    });
+  });
+
+  await pause();
+}
+
+// ============================================================================
+// [14] Live Gateway Status & Devices (REST-only, zero sandbox mix)
+// ============================================================================
+async function menuLiveStatusAndDevices() {
+  printSection('[14] LIVE GATEWAY STATUS & DEVICES');
+  const base = `http://127.0.0.1:${config.gateway.port}`;
+  const status = await fetchJson(`${base}/status`, 1500);
+  if (!status.ok) {
+    console.log(`${badge.offline} Live Gateway is not reachable at ${base}`);
+    await pause();
+    return;
+  }
+
+  console.log(`Live Gateway Uptime  : ${status.data.uptime_seconds}s`);
+  console.log(`Active Sessions      : ${status.data.activeSessions}`);
+  console.log(`Connected WebSockets : ${status.data.connectedWebSockets}`);
+  console.log(`Entropy Reachable    : ${status.data.dependencies.entropy.reachable}`);
+  console.log(`ML Degraded          : ${status.data.dependencies.ml.degraded}`);
+
+  const devs = await fetchJson(`${base}/api/devices`, 1500);
+  if (devs.ok) {
+    console.log(`\nRegistered Devices (${devs.data.devices.length}):`);
+    for (const d of devs.data.devices) {
+      console.log(`  - ${d.deviceId.padEnd(16)} auth=${d.authenticated ? 'YES' : 'NO '} lastSeen=${d.lastSeen}`);
+    }
+  }
+  await pause();
+}
+
+// ============================================================================
 // Main Menu Loop
 // ============================================================================
 async function main() {
@@ -853,16 +951,18 @@ async function main() {
       console.log(`
   [1]  Gateway Status & Health
   [2]  Module Connectivity & Integration Status
-  [3]  Device Registration & Authentication
+  [3]  Device Registration & Authentication (Sandbox)
   [4]  Device Registry Explorer
-  [5]  Session Lifecycle & Cryptographic Operations
-  [6]  Active Session Explorer
+  [5]  Session Lifecycle & Cryptographic Operations (Sandbox)
+  [6]  Active Session Explorer (Sandbox)
   [7]  Traffic Simulation & End-to-End Threat Testing
   [8]  DTRE Policy Execution & Action Inspector
-  [9]  Blocklist & Rate Limiter Management
+  [9]  Blocklist & Rate Limiter Management (Sandbox)
   [10] WebSocket Communication Tester
   [11] Gateway Logs & Event Timeline
   [12] Gateway Validation Suite
+  [13] Live Gateway Event Monitor
+  [14] Live Gateway Status & Devices
 
   [0]  Exit
 `);
@@ -880,11 +980,13 @@ async function main() {
         case '10': await menuWebSocket(); break;
         case '11': await menuLogs(); break;
         case '12': await menuValidationSuite(); break;
+        case '13': await menuLiveEventMonitor(); break;
+        case '14': await menuLiveStatusAndDevices(); break;
         case '0':
           console.log(`${C.brightGreen}Exiting KAIROS Gateway CLI Test Bench.${C.reset}`);
           return;
         default:
-          console.log(`${badge.warn} Invalid option '${choice}'. Enter 0-12.`);
+          console.log(`${badge.warn} Invalid option '${choice}'. Enter 0-14.`);
       }
     }
   } finally {

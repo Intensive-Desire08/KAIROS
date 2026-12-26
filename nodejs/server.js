@@ -14,6 +14,7 @@ const { MLClient } = require('./src/ml');
 const { GatewayPipeline } = require('./src/gateway');
 const { GatewayWebSocketServer } = require('./src/websocket');
 const { createApiRouter } = require('./src/api');
+const { GatewayEventBus } = require('./src/events');
 
 function createApp(deps = {}) {
   const cfg = deps.config || config;
@@ -21,6 +22,7 @@ function createApp(deps = {}) {
     level: cfg.data.log_level,
     logPath: path.resolve(__dirname, cfg.data.log_path),
   });
+  const eventBus = deps.eventBus || new GatewayEventBus();
   const entropyClient = deps.entropyClient || new EntropyClient({
     url: cfg.entropy.url,
     timeoutMs: cfg.entropy.timeout_ms,
@@ -46,6 +48,7 @@ function createApp(deps = {}) {
   });
   const webSocketServer = deps.webSocketServer || new GatewayWebSocketServer({
     logger,
+    eventBus,
     maxMessageSizeBytes: cfg.websocket.max_message_size_bytes,
     pingIntervalSeconds: cfg.websocket.ping_interval_seconds,
   });
@@ -108,11 +111,13 @@ function createApp(deps = {}) {
     entropyClient,
     pipeline,
     webSocketServer,
+    eventBus,
     logger,
   }));
 
   app.locals.config = cfg;
   app.locals.logger = logger;
+  app.locals.eventBus = eventBus;
   app.locals.entropyClient = entropyClient;
   app.locals.cryptoEngine = cryptoEngine;
   app.locals.deviceRegistry = deviceRegistry;
@@ -134,6 +139,12 @@ function startServer(deps = {}) {
   app.locals.sessionManager.startCleanupTimer();
 
   server.listen(port, host, () => {
+    app.locals.eventBus.emitEvent({
+      category: 'SYSTEM',
+      event: 'GATEWAY_STARTED',
+      direction: 'internal',
+      details: { host, port },
+    });
     app.locals.logger.info('KAIROS Gateway listening', { host, port });
   });
 

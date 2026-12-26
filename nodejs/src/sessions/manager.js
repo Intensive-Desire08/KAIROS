@@ -10,11 +10,12 @@ class SessionManager {
     this.logger = options.logger || null;
     this.sessions = new Map();
     this.challenges = new Map();
+    this.authenticatedDevices = new Map(); // deviceId -> { authenticatedAt, method }
     this._cleanupTimer = null;
   }
 
   createSession({
-    sessionId = crypto.randomUUID(),
+    sessionId = `KRS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
     sourceDevice,
     targetDevice,
     sourceIP = null,
@@ -48,10 +49,11 @@ class SessionManager {
   }
 
   issueChallenge(deviceId, ttlSeconds = 60) {
-    const nonce = crypto.randomBytes(16).toString('hex');
+    const challengeId = `CH-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const nonce = crypto.randomBytes(32).toString('hex');
     const expiresAt = Date.now() + ttlSeconds * 1000;
-    this.challenges.set(deviceId, { nonce, expiresAt });
-    return { deviceId, nonce, expiresAt: new Date(expiresAt).toISOString() };
+    this.challenges.set(deviceId, { challengeId, nonce, expiresAt });
+    return { deviceId, challengeId, nonce, expiresAt: new Date(expiresAt).toISOString() };
   }
 
   verifyChallenge(deviceId, nonce) {
@@ -66,8 +68,52 @@ class SessionManager {
     const ok = entry.nonce === nonce;
     if (ok) {
       this.challenges.delete(deviceId);
+      this.authenticatedDevices.set(deviceId, {
+        authenticatedAt: new Date().toISOString(),
+        method: 'nonce',
+      });
     }
     return ok;
+  }
+
+  /**
+   * Verify a cryptographic Ed25519 signature over the issued single-use challenge nonce.
+   */
+  verifyChallengeSignature(deviceId, signatureBase64, publicKeyPem) {
+    const entry = this.challenges.get(deviceId);
+    if (!entry) {
+      return { ok: false, reason: 'no_active_challenge' };
+    }
+    if (Date.now() > entry.expiresAt) {
+      this.challenges.delete(deviceId);
+      return { ok: false, reason: 'challenge_expired' };
+    }
+    if (!signatureBase64 || !publicKeyPem) {
+      return { ok: false, reason: 'missing_signature_or_key' };
+    }
+
+    try {
+      const sigBuf = Buffer.from(signatureBase64, 'base64');
+      const dataBuf = Buffer.from(entry.nonce, 'utf8');
+      const valid = crypto.verify(null, dataBuf, publicKeyPem, sigBuf);
+      // Single-use: consume challenge on any verification attempt to prevent replay
+      this.challenges.delete(deviceId);
+      if (!valid) {
+        return { ok: false, reason: 'invalid_signature' };
+      }
+      this.authenticatedDevices.set(deviceId, {
+        authenticatedAt: new Date().toISOString(),
+        method: 'ed25519',
+      });
+      return { ok: true, challengeId: entry.challengeId };
+    } catch (_err) {
+      this.challenges.delete(deviceId);
+      return { ok: false, reason: 'verification_error' };
+    }
+  }
+
+  isAuthenticated(deviceId) {
+    return this.authenticatedDevices.has(deviceId);
   }
 
   getSession(sessionId) {

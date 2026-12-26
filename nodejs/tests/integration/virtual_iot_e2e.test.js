@@ -1,0 +1,132 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const WebSocket = require('ws');
+
+const { startServer } = require('../../server');
+const { config } = require('../../src/config');
+const { DeviceRegistry } = require('../../src/devices');
+const { VirtualIoTSimulator } = require('../../../scripts/virtual_iot_sim');
+
+const silentLogger = {
+  debug: () => {},
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+};
+
+describe('VirtualIoTSim <-> Gateway E2E integration', () => {
+  let tmpDir;
+  let app;
+  let server;
+  let port;
+  let sim;
+
+  beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kairos-iot-e2e-'));
+    const devicesPath = path.join(tmpDir, 'gateway_devices.json');
+    const simStorePath = path.join(tmpDir, 'virtual_devices.json');
+
+    const started = startServer({
+      config: {
+        ...config,
+        gateway: { ...config.gateway, host: '127.0.0.1', port: 0 },
+        ml: { ...config.ml, url: 'http://127.0.0.1:59997', timeout_ms: 150, degradation_threshold: 3 },
+      },
+      deviceRegistry: new DeviceRegistry({ filePath: devicesPath }),
+      logger: silentLogger,
+    });
+    app = started.app;
+    server = started.server;
+    await new Promise((r) => server.once('listening', r));
+    port = server.address().port;
+
+    sim = new VirtualIoTSimulator({
+      host: '127.0.0.1',
+      port,
+      storePath: simStorePath,
+    });
+  });
+
+  afterAll(async () => {
+    if (sim) sim.disconnectAll();
+    if (app) {
+      app.locals.webSocketServer.close();
+      app.locals.sessionManager.stopCleanupTimer();
+    }
+    if (server) await new Promise((r) => server.close(r));
+    if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test('full device lifecycle: register -> Ed25519 auth -> session -> WS message -> ack -> monitor', async () => {
+    const d1 = sim.store.create('Temp Sensor', 'sensor', 'SENSOR_001');
+    const d2 = sim.store.create('Humidity Sensor', 'sensor', 'SENSOR_002');
+    expect(d1.deviceId).toBe('SENSOR_001');
+    expect(d2.deviceId).toBe('SENSOR_002');
+
+    // Register via REST
+    const r1 = await sim.registerDevice('SENSOR_001');
+    const r2 = await sim.registerDevice('SENSOR_002');
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+
+    // Invalid signature must be rejected
+    const badAuth = await sim.authenticateDevice('SENSOR_001', { tamperSignature: true });
+    expect(badAuth.ok).toBe(false);
+    expect(badAuth.data.reason).toBe('invalid_signature');
+
+    // Real Ed25519 challenge-response must succeed
+    const a1 = await sim.authenticateDevice('SENSOR_001');
+    const a2 = await sim.authenticateDevice('SENSOR_002');
+    expect(a1.ok).toBe(true);
+    expect(a1.data.authenticated).toBe(true);
+    expect(a2.ok).toBe(true);
+
+    // Session establishment
+    const sess = await sim.establishSession('SENSOR_001', 'SENSOR_002');
+    expect(sess.ok).toBe(true);
+    expect(sess.data.sessionId).toMatch(/^KRS-/);
+
+    // Attach monitor WebSocket
+    const monitorEvents = [];
+    const monitorWs = new WebSocket(`ws://127.0.0.1:${port}?deviceId=__monitor__`);
+    await new Promise((r) => monitorWs.once('open', r));
+    monitorWs.on('message', (raw) => {
+      const m = JSON.parse(raw.toString('utf8'));
+      if (m.event) monitorEvents.push(m.event);
+    });
+
+    // Connect both virtual devices via WebSocket
+    await sim.connectWebSocket('SENSOR_001');
+    await sim.connectWebSocket('SENSOR_002');
+
+    // Send arbitrary text message from SENSOR_001 to SENSOR_002
+    const env = sim.sendMessage('SENSOR_001', 'SENSOR_002', 'Hello SENSOR_002, temp is 24C.');
+
+    // Wait briefly for message delivery + ack + monitor stream
+    await new Promise((r) => setTimeout(r, 300));
+
+    // Destination received the exact message with matching message_id and session_id
+    const inbox2 = sim.inbox.get('SENSOR_002') || [];
+    expect(inbox2.length).toBe(1);
+    expect(inbox2[0].message_id).toBe(env.message_id);
+    expect(inbox2[0].session_id).toBe(env.session_id);
+    expect(inbox2[0].payload).toBe('Hello SENSOR_002, temp is 24C.');
+
+    // Monitor observed MESSAGE_RECEIVED, MESSAGE_FORWARDED, MESSAGE_ACK
+    const eventNames = monitorEvents.filter((e) => e.messageId === env.message_id).map((e) => e.event);
+    expect(eventNames).toContain('MESSAGE_RECEIVED');
+    expect(eventNames).toContain('MESSAGE_FORWARDED');
+    expect(eventNames).toContain('MESSAGE_ACK');
+
+    // Disconnect isolation: SENSOR_002 disconnects without dropping SENSOR_001
+    sim.disconnect('SENSOR_002');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sim.sockets.has('SENSOR_001')).toBe(true);
+    expect(sim.sockets.has('SENSOR_002')).toBe(false);
+
+    monitorWs.close();
+  });
+});
