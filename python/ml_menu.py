@@ -135,9 +135,10 @@ def view_model_status():
     ensure_model_loaded()
     
     print(f"  Model Loaded    : {'YES' if model_state.model_loaded else 'NO'}")
+    print(f"  XGBoost Loaded  : {'YES' if model_state.xgb_loaded else 'NO'}")
     if model_state.model_loaded:
         m = model_state.model
-        print(f"  Algorithm       : {type(m).__name__}")
+        print(f"  Algorithm       : {type(m).__name__}" + (" + XGBClassifier" if model_state.xgb_loaded else ""))
         print(f"  Estimators (n)  : {getattr(m, 'n_estimators', 'N/A')}")
         print(f"  Contamination   : {getattr(m, 'contamination', 'N/A')}")
         print(f"  Calibration     : Median={_calibration.get('score_median', 0.0):.4f}, P01={_calibration.get('score_p01', 0.0):.4f}")
@@ -150,8 +151,12 @@ def view_model_status():
             import json
             with open(meta_path) as fp:
                 meta = json.load(fp)
+                print(f"  Model Version   : {meta.get('version', 'N/A')} (schema {meta.get('feature_schema_version', 'N/A')})")
                 print(f"  Training Date   : {meta.get('trained_at', 'N/A')}")
-                print(f"  FPR Benchmark   : {meta.get('evaluation', {}).get('false_positive_rate', 'N/A')}")
+                print(f"  Dataset         : {meta.get('dataset', 'N/A')}")
+                fpr = meta.get("validation", {}).get("false_positive_rate")
+                print(f"  FPR Benchmark   : {f'{fpr*100:.2f}%' if isinstance(fpr, (int, float)) else 'N/A'}")
+                print(f"  Architecture    : {meta.get('architecture', {}).get('mode', 'centralized_v1')}")
 
 
 # ============================================================================
@@ -172,6 +177,10 @@ def run_preset_scenarios():
                     failed_logins=0,
                     session_duration=120.0,
                     total_packets=54,
+                    packet_size_entropy=3.1,
+                    port_spread_count=1,
+                    bidirectional_byte_ratio=1.0,
+                    packet_iat_entropy=2.4,
                 ),
             },
             {
@@ -185,6 +194,10 @@ def run_preset_scenarios():
                     failed_logins=0,
                     session_duration=15.0,
                     total_packets=525,
+                    packet_size_entropy=2.1,
+                    port_spread_count=180,
+                    bidirectional_byte_ratio=2.8,
+                    packet_iat_entropy=1.8,
                 ),
             },
             {
@@ -198,6 +211,10 @@ def run_preset_scenarios():
                     failed_logins=0,
                     session_duration=5.0,
                     total_packets=7250,
+                    packet_size_entropy=0.8,
+                    port_spread_count=2,
+                    bidirectional_byte_ratio=25.0,
+                    packet_iat_entropy=0.2,
                 ),
             },
             {
@@ -211,6 +228,10 @@ def run_preset_scenarios():
                     failed_logins=28,
                     session_duration=60.0,
                     total_packets=1320,
+                    packet_size_entropy=3.0,
+                    port_spread_count=1,
+                    bidirectional_byte_ratio=1.4,
+                    packet_iat_entropy=1.9,
                 ),
             },
         ]
@@ -263,6 +284,10 @@ def run_custom_input():
         fails = int(input("Failed Logins in Window [default 0]: ").strip() or "0")
         sess_dur = float(input("Session Duration (seconds) [default 120.0]: ").strip() or "120.0")
         tot_pkts = int(input("Total Packets in Session [default 50]: ").strip() or "50")
+        pkt_sz_ent = float(input("Packet Size Entropy (bits 0-8) [default 3.2]: ").strip() or "3.2")
+        port_spread = int(input("Port Spread Count (unique ports) [default 1]: ").strip() or "1")
+        bidir_ratio = float(input("Bidirectional Byte Ratio (out/in) [default 1.0]: ").strip() or "1.0")
+        iat_ent = float(input("Packet IAT Entropy (bits 0-8) [default 2.5]: ").strip() or "2.5")
 
         req = ThreatRequest(
             session_id="custom_sess_01",
@@ -278,6 +303,10 @@ def run_custom_input():
                 failed_logins=fails,
                 session_duration=sess_dur,
                 total_packets=tot_pkts,
+                packet_size_entropy=pkt_sz_ent,
+                port_spread_count=port_spread,
+                bidirectional_byte_ratio=bidir_ratio,
+                packet_iat_entropy=iat_ent,
             )
         )
         resp = predict_threat(req)
@@ -312,6 +341,10 @@ def run_batch_simulation():
             sz = float(np.random.uniform(100, 300))
             dur = float(np.random.uniform(45, 300))
             pkts = max(1, int(rate * dur / 10))
+            pkt_sz_ent = float(np.random.uniform(2.6, 3.8))
+            port_spread = int(np.random.randint(1, 4))
+            bidir_ratio = float(np.random.uniform(0.7, 1.4))
+            iat_ent = float(np.random.uniform(2.0, 3.0))
         elif 18 <= i < 28:
             # Port scan
             rate = float(np.random.uniform(30, 60))
@@ -320,6 +353,10 @@ def run_batch_simulation():
             sz = 52.0
             dur = float(np.random.uniform(5, 20))
             pkts = max(10, int(rate * dur))
+            pkt_sz_ent = float(np.random.uniform(1.5, 2.8))
+            port_spread = int(np.random.randint(40, 300))
+            bidir_ratio = float(np.random.uniform(1.5, 4.0))
+            iat_ent = float(np.random.uniform(1.2, 2.2))
         elif 28 <= i < 40:
             # DoS
             rate = float(np.random.uniform(900, 1800))
@@ -328,6 +365,10 @@ def run_batch_simulation():
             sz = 64.0
             dur = float(np.random.uniform(2, 10))
             pkts = max(100, int(rate * dur))
+            pkt_sz_ent = float(np.random.uniform(0.3, 1.2))
+            port_spread = int(np.random.randint(1, 3))
+            bidir_ratio = float(np.random.uniform(10.0, 45.0))
+            iat_ent = float(np.random.uniform(0.05, 0.5))
         else:
             # Recovery
             rate = float(np.random.uniform(5, 15))
@@ -336,6 +377,10 @@ def run_batch_simulation():
             sz = float(np.random.uniform(120, 250))
             dur = float(np.random.uniform(30, 180))
             pkts = max(1, int(rate * dur / 10))
+            pkt_sz_ent = float(np.random.uniform(2.6, 3.8))
+            port_spread = int(np.random.randint(1, 4))
+            bidir_ratio = float(np.random.uniform(0.7, 1.4))
+            iat_ent = float(np.random.uniform(2.0, 3.0))
 
         req = ThreatRequest(
             session_id=f"flow_{i}",
@@ -351,6 +396,10 @@ def run_batch_simulation():
                 failed_logins=fails,
                 session_duration=dur,
                 total_packets=pkts,
+                packet_size_entropy=pkt_sz_ent,
+                port_spread_count=port_spread,
+                bidirectional_byte_ratio=bidir_ratio,
+                packet_iat_entropy=iat_ent,
             )
         )
         resp = predict_threat(req)
@@ -443,60 +492,23 @@ def run_score_distribution():
 # Feature 6: Train / Retrain Model
 # ============================================================================
 def run_training_pipeline():
-    print("\n--- [6] Train / Retrain Isolation Forest Model ---")
-    confirm = input("Run model training on synthetic benign dataset (50,000 samples)? [y/N] > ").strip().lower()
+    print("\n--- [6] Train / Retrain Isolation Forest + XGBoost Models ---")
+    confirm = input("Run unified V1 12-feature training pipeline (synthetic dev data)? [y/N] > ").strip().lower()
     if confirm == "y":
-        from training.train import train_model, compute_score_calibration, MODEL_PARAMS
-        from training.data_loader import generate_synthetic_benign, generate_synthetic_attacks, train_val_split
-        from training.evaluate import full_evaluation_report
-        import joblib
-        import json
+        from training.train import run_training
 
-        print("[Train] Generating 50,000 synthetic training samples...")
-        df = generate_synthetic_benign(50000)
-        train_df, val_df = train_val_split(df, val_fraction=0.20)
-        
-        print(f"[Train] Fitting StandardScaler and IsolationForest (n=100)...")
-        model, scaler = train_model(train_df, MODEL_PARAMS)
-        
-        print("[Train] Calibrating threat scores...")
-        calib = compute_score_calibration(model, scaler, train_df)
-        
-        attacks = generate_synthetic_attacks(3000)
-        eval_report = full_evaluation_report(model, scaler, val_df, attacks)
-        
-        print("\nEvaluation Results:")
-        print(f"  False Positive Rate: {eval_report['false_positive_rate']*100:.2f}% (Target < 5%)")
-        print(f"  Detection Rate     : {eval_report['detection_rate']*100:.2f}%")
-        print(f"  Passes FPR Target  : {eval_report['passes_fpr_target']}")
-        if "label_precision" in eval_report:
-            print(f"  Precision: DoS={eval_report['label_precision'].get('DOS', 0.0):.2f}, BruteForce={eval_report['label_precision'].get('BRUTE_FORCE', 0.0):.2f}, PortScan={eval_report['label_precision'].get('PORT_SCAN', 0.0):.2f}")
-        
         models_dir = Path(__file__).resolve().parent / "models"
-        joblib.dump(model, models_dir / "isolation_forest.pkl")
-        joblib.dump(scaler, models_dir / "scaler.pkl")
-        
-        meta = {
-            "version": "1.0.0",
-            "trained_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "parameters": MODEL_PARAMS,
-            "score_calibration": calib,
-            "calibration": calib,
-            "validation": {
-                "false_positive_rate": eval_report["false_positive_rate"],
-                "test_size": 0.20,
-            },
-            "training_data": {
-                "samples": len(train_df),
-                "features": len(FEATURE_ORDER),
-            },
-        }
-        with open(models_dir / "metadata.json", "w", encoding="utf-8") as fp:
-            json.dump(meta, fp, indent=2)
-        
-        print(f"[Train] Saved artifacts to {models_dir}")
+        metadata, two_tier = run_training(out_dir=models_dir, include_xgboost=True, run_ablation=True)
+        tier1 = two_tier["tier_1_within_kairos"]
+        if_m = tier1["isolation_forest"]
+        xgb_m = tier1.get("xgboost")
+        print("\nEvaluation Results (Tier 1 — Within-KAIROS):")
+        print(f"  IF  False Positive Rate: {if_m['false_positive_rate']*100:.2f}% (Target < 5%)")
+        print(f"  IF  Detection Rate     : {if_m['detection_rate']*100:.2f}% | ROC-AUC={if_m['roc_auc']:.4f}")
+        if xgb_m:
+            print(f"  XGB Accuracy           : {xgb_m['accuracy']*100:.2f}% | Macro-F1={xgb_m['macro_f1']:.4f}")
         model_state.load()
-        print("[Train] Model reloaded successfully!")
+        print(f"[Train] Reloaded models (version={metadata['version']}, xgb_loaded={model_state.xgb_loaded})")
 
 
 # ============================================================================
