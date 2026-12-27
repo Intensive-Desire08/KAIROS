@@ -19,6 +19,10 @@ class AttackLabel(str, Enum):
     PORT_SCAN = "PORT_SCAN"
 
 
+# Schema & model versioning (Section 4.1 — V1 12-feature expansion)
+MODEL_VERSION = "2.0.0"
+FEATURE_SCHEMA_VERSION = "2.0.0"
+
 # Protocol encoding (Section 4.4) — must stay consistent with Gateway + XGBoost (Section 4.7)
 PROTOCOL_ENCODING = {
     "websocket": 0,
@@ -27,7 +31,19 @@ PROTOCOL_ENCODING = {
     "icmp": 3,
 }
 
-# Canonical feature order fed into the scaler / model (Section 4.4 / 5.5)
+# Original 8-feature schema kept for 8-vs-12 ablation evaluation only
+LEGACY_FEATURE_ORDER = [
+    "data_length",
+    "protocol_encoded",
+    "packet_rate",
+    "avg_packet_size",
+    "destination_diversity",
+    "failed_logins",
+    "session_duration",
+    "total_packets",
+]
+
+# Canonical 12-feature order fed into the scaler / models (Section 4.1 / 4.4 / 5.5)
 FEATURE_ORDER = [
     "data_length",
     "protocol_encoded",
@@ -42,6 +58,9 @@ FEATURE_ORDER = [
     "bidirectional_byte_ratio",
     "packet_iat_entropy",
 ]
+
+# Supervised XGBoost class ordering (Section 4.7)
+XGB_CLASSES = ["BENIGN", "DOS", "BRUTE_FORCE", "PORT_SCAN"]
 
 # Default threshold values (overridden by config.json — Section 4.3 / 8.2)
 DEFAULT_THRESHOLDS = {

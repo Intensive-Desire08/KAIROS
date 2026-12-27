@@ -22,11 +22,11 @@ from pydantic import ValidationError
 
 from . import model as model_module
 from .config import get_config
-from .constants import ErrorCode
+from .constants import ErrorCode, FEATURE_ORDER, FEATURE_SCHEMA_VERSION, MODEL_VERSION
 from .features import build_feature_vector, normalize_features
 from .schemas import ErrorResponse, HealthResponse, ThreatRequest, ThreatResponse
 
-APP_VERSION = "1.0.0"
+APP_VERSION = MODEL_VERSION
 
 LOGS_DIR = Path(__file__).resolve().parents[1] / "logs"
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -115,7 +115,16 @@ async def lifespan(app: FastAPI):
 
     model_module.model_state.load()
     if model_module.model_state.model_loaded:
-        log_event("info", "model_loaded", message="Isolation Forest and scaler loaded successfully")
+        log_event(
+            "info",
+            "model_loaded",
+            message="Isolation Forest and scaler loaded successfully",
+            xgboost_loaded=model_module.model_state.xgb_loaded,
+            feature_count=len(FEATURE_ORDER),
+            feature_schema_version=model_module.model_state.metadata.get("feature_schema_version", FEATURE_SCHEMA_VERSION),
+        )
+        if model_module.model_state.load_error:
+            log_event("warning", "model_load_warning", message=str(model_module.model_state.load_error))
     else:
         log_event("error", "model_load_failed", message=str(model_module.model_state.load_error))
 
@@ -137,6 +146,10 @@ def health_check():
         status="healthy" if model_module.model_state.model_loaded else "unhealthy",
         version=APP_VERSION,
         model_loaded=model_module.model_state.model_loaded,
+        xgboost_loaded=model_module.model_state.xgb_loaded,
+        feature_count=len(FEATURE_ORDER),
+        feature_schema_version=model_module.model_state.metadata.get("feature_schema_version", FEATURE_SCHEMA_VERSION),
+        model_version=model_module.model_state.metadata.get("version"),
         uptime_seconds=round(uptime, 2),
         timestamp=_now_iso(),
         error=model_module.model_state.load_error,

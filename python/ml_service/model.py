@@ -12,7 +12,7 @@ import joblib
 import numpy as np
 
 from .config import get_attack_label_config, get_thresholds
-from .constants import AttackLabel, SecurityLevel
+from .constants import AttackLabel, FEATURE_ORDER, SecurityLevel, XGB_CLASSES
 
 if TYPE_CHECKING:
     # Only needed for type hints; avoids a hard pydantic dependency for
@@ -22,34 +22,92 @@ if TYPE_CHECKING:
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
 MODEL_PATH = MODELS_DIR / "isolation_forest.pkl"
 SCALER_PATH = MODELS_DIR / "scaler.pkl"
+XGB_MODEL_PATH = MODELS_DIR / "xgboost_model.pkl"
 
 
 class ModelState:
-    """Holds the loaded model + scaler as process-wide state (Section 5.9 startup)."""
+    """Holds the loaded models + scaler as process-wide state (Section 5.9 startup)."""
 
     def __init__(self) -> None:
         self.model = None
         self.scaler = None
+        self.xgb_model = None
+        self.xgb_classes: list[str] = list(XGB_CLASSES)
+        self.metadata: dict = {}
         self.model_loaded: bool = False
+        self.xgb_loaded: bool = False
         self.load_error: Optional[str] = None
 
-    def load(self, model_path: Path = MODEL_PATH, scaler_path: Path = SCALER_PATH) -> None:
-        try:
-            self.model = joblib.load(model_path)
-            self.scaler = joblib.load(scaler_path)
-            self.model_loaded = True
-            self.load_error = None
+    def load(
+        self,
+        model_path: Path = MODEL_PATH,
+        scaler_path: Path = SCALER_PATH,
+        xgb_model_path: Optional[Path] = None,
+    ) -> None:
+        import json
 
+        self.model = None
+        self.scaler = None
+        self.xgb_model = None
+        self.xgb_classes = list(XGB_CLASSES)
+        self.metadata = {}
+        self.model_loaded = False
+        self.xgb_loaded = False
+        self.load_error = None
+
+        try:
+            loaded_model = joblib.load(model_path)
+            loaded_scaler = joblib.load(scaler_path)
+
+            scaler_features = getattr(loaded_scaler, "n_features_in_", None)
+            if scaler_features is not None and scaler_features != len(FEATURE_ORDER):
+                raise ValueError(
+                    f"Scaler feature count mismatch: expected {len(FEATURE_ORDER)}, got {scaler_features}"
+                )
+
+            metadata: dict = {}
             metadata_path = model_path.parent / "metadata.json"
             if metadata_path.is_file():
-                import json
-
                 with open(metadata_path, "r", encoding="utf-8") as f:
-                    load_calibration(json.load(f))
+                    metadata = json.load(f)
+
+                meta_features = metadata.get("features")
+                if meta_features is not None and list(meta_features) != list(FEATURE_ORDER):
+                    raise ValueError(
+                        f"Metadata feature schema mismatch: artifact has {meta_features}, "
+                        f"service expects {FEATURE_ORDER}"
+                    )
+
+                load_calibration(metadata)
+
+            self.model = loaded_model
+            self.scaler = loaded_scaler
+            self.metadata = metadata
+            self.model_loaded = True
+
+            # Load optional supervised XGBoost hybrid classifier (Section 4.1 / 4.7)
+            xgb_path = xgb_model_path if xgb_model_path is not None else model_path.parent / "xgboost_model.pkl"
+            if xgb_path.is_file():
+                try:
+                    loaded_xgb = joblib.load(xgb_path)
+                    xgb_features = getattr(loaded_xgb, "n_features_in_", None)
+                    if xgb_features is not None and xgb_features != len(FEATURE_ORDER):
+                        raise ValueError(
+                            f"XGBoost feature count mismatch: expected {len(FEATURE_ORDER)}, got {xgb_features}"
+                        )
+                    xgb_meta = metadata.get("models", {}).get("xgboost", {})
+                    if xgb_meta.get("classes"):
+                        self.xgb_classes = list(xgb_meta["classes"])
+                    self.xgb_model = loaded_xgb
+                    self.xgb_loaded = True
+                except Exception as xgb_exc:
+                    self.xgb_model = None
+                    self.xgb_loaded = False
+                    self.load_error = f"XGBoost load warning (running IF + rules): {xgb_exc}"
         except FileNotFoundError as exc:
             self.model_loaded = False
             self.load_error = f"Model file not found: {exc}"
-        except Exception as exc:  # pickle errors, incompatible sklearn version, etc.
+        except Exception as exc:  # pickle errors, schema mismatch, incompatible sklearn version, etc.
             self.model_loaded = False
             self.load_error = f"Model load failed: {exc}"
 
@@ -192,22 +250,90 @@ def apply_label_activation_threshold(label: Optional[str], threat_score: float) 
     return label
 
 
+def predict_xgboost(feature_vector_scaled: np.ndarray) -> Tuple[Optional[str], float]:
+    """
+    Run the optional supervised XGBoost classifier (Section 4.7).
+
+    Returns: (predicted_class, max_probability). When XGBoost is not loaded,
+    returns (None, 0.0).
+    """
+    if not model_state.xgb_loaded or model_state.xgb_model is None:
+        return None, 0.0
+    probs = model_state.xgb_model.predict_proba(feature_vector_scaled)[0]
+    best_idx = int(np.argmax(probs))
+    max_prob = float(probs[best_idx])
+    classes = model_state.xgb_classes
+    if best_idx >= len(classes):
+        return None, max_prob
+    return str(classes[best_idx]), max_prob
+
+
+def combine_hybrid_prediction(
+    threat_score: float,
+    if_confidence: float,
+    rule_label: Optional[str],
+    xgb_class: Optional[str],
+    xgb_prob: float,
+) -> Tuple[float, float, Optional[str]]:
+    """
+    Combine Isolation Forest, XGBoost, and rule-based fallback outputs per
+    Technical Specification Section 4.7:
+
+      - If XGBoost confidence > 0.5:
+          * "BENIGN" -> override label to None (suppress false positive)
+          * attack class with threat_score < 0.25 -> override label to None
+          * otherwise -> use XGBoost label
+      - If XGBoost confidence <= 0.5 (or unavailable):
+          * fall back to rule-based label (already gated by activation_threshold)
+      - If XGBoost confidence > 0.8 and class != "BENIGN":
+          * threat_score = max(threat_score, xgb_prob)
+    """
+    if xgb_class is None:
+        return threat_score, if_confidence, rule_label
+
+    if xgb_prob > 0.5:
+        if xgb_class == "BENIGN":
+            label: Optional[str] = None
+        elif xgb_prob > 0.8:
+            threat_score = max(threat_score, xgb_prob)
+            label = xgb_class
+        elif threat_score < 0.25:
+            label = None
+        else:
+            label = xgb_class
+        confidence = xgb_prob
+    else:
+        label = rule_label
+        confidence = if_confidence
+
+    return float(np.clip(threat_score, 0.0, 1.0)), float(np.clip(confidence, 0.0, 1.0)), label
+
+
 def analyze(features: ThreatFeatures, feature_vector_scaled: np.ndarray) -> Tuple[float, SecurityLevel, float, Optional[str]]:
     """
-    Full inference pipeline (Section 5.5):
-      1. Isolation Forest inference -> threat_score
-      2. Confidence calculation
-      3. Rule-based attack labeling + activation threshold
+    Full inference pipeline (Section 4.7 / 5.5):
+      1. Isolation Forest inference -> calibrated threat_score & confidence
+      2. Rule-based attack labeling + activation threshold (fallback)
+      3. Optional XGBoost hybrid classification + override rules
       4. Level mapping
 
     Returns: (threat_score, level, confidence, attack_label)
     """
     raw_score = raw_anomaly_score(feature_vector_scaled)
     threat_score = score_to_threat_score(raw_score)
-    confidence = calculate_confidence(raw_score)
+    if_confidence = calculate_confidence(raw_score)
 
-    label = identify_attack_label(features)
-    label = apply_label_activation_threshold(label, threat_score)
+    rule_label = identify_attack_label(features)
+    rule_label = apply_label_activation_threshold(rule_label, threat_score)
+
+    xgb_class, xgb_prob = predict_xgboost(feature_vector_scaled)
+    threat_score, confidence, label = combine_hybrid_prediction(
+        threat_score=threat_score,
+        if_confidence=if_confidence,
+        rule_label=rule_label,
+        xgb_class=xgb_class,
+        xgb_prob=xgb_prob,
+    )
 
     level = map_score_to_level(threat_score)
 

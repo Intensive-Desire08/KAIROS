@@ -20,10 +20,10 @@ class ThreatFeatures(BaseModel):
     failed_logins: int = Field(0, ge=0, description="Failed login attempts (Section 5.6, Option A)")
     session_duration: float = Field(0.0, ge=0, description="Session duration in seconds (Section 4.4)")
     total_packets: int = Field(0, ge=0, description="Total packet count in session (Section 4.4)")
-    packet_size_entropy: float = Field(0.0, ge=0.0, description="Shannon entropy of packet sizes")
-    port_spread_count: int = Field(0, ge=0, description="Distinct port count in session")
-    bidirectional_byte_ratio: float = Field(1.0, ge=0.0, description="Ratio of inbound to outbound bytes")
-    packet_iat_entropy: float = Field(0.0, ge=0.0, description="Shannon entropy of packet inter-arrival times")
+    packet_size_entropy: float = Field(0.0, ge=0.0, le=8.0, description="Shannon entropy of packet sizes (bits)")
+    port_spread_count: int = Field(0, ge=0, le=65535, description="Distinct port count in session")
+    bidirectional_byte_ratio: float = Field(1.0, ge=0.0, description="Ratio of outbound to inbound bytes")
+    packet_iat_entropy: float = Field(0.0, ge=0.0, le=8.0, description="Shannon entropy of packet inter-arrival times (bits)")
     timestamp: Optional[str] = None
 
     @field_validator("protocol")
@@ -68,6 +68,10 @@ class HealthResponse(BaseModel):
     status: str
     version: str
     model_loaded: bool
+    xgboost_loaded: bool = False
+    feature_count: Optional[int] = None
+    feature_schema_version: Optional[str] = None
+    model_version: Optional[str] = None
     uptime_seconds: Optional[float] = None
     timestamp: str
     error: Optional[str] = None

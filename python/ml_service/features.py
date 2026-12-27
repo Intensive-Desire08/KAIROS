@@ -60,4 +60,9 @@ def normalize_features(vector: np.ndarray, scaler) -> np.ndarray:
         raise ValueError(
             f"Feature dimension mismatch: expected {len(FEATURE_ORDER)}, got {vector.shape[1]}"
         )
+    expected_n = getattr(scaler, "n_features_in_", None)
+    if expected_n is not None and expected_n != vector.shape[1]:
+        raise ValueError(
+            f"Scaler feature dimension mismatch: scaler expects {expected_n}, got {vector.shape[1]}"
+        )
     return scaler.transform(vector)
