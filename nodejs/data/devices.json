@@ -8,7 +8,7 @@
         "role": "sensor"
       },
       "registeredAt": "2026-12-27T07:28:31.446Z",
-      "lastSeen": "2026-12-27T11:53:13.096Z"
+      "lastSeen": "2026-12-27T13:17:31.436Z"
     },
     "SENSOR_002": {
       "deviceId": "SENSOR_002",
@@ -18,7 +18,7 @@
         "role": "sensor"
       },
       "registeredAt": "2026-12-27T07:30:31.707Z",
-      "lastSeen": "2026-12-27T11:52:45.380Z"
+      "lastSeen": "2026-12-27T13:17:31.389Z"
     },
     "SENSOR_004": {
       "deviceId": "SENSOR_004",
@@ -38,7 +38,27 @@
         "role": "printer"
       },
       "registeredAt": "2026-12-27T10:46:45.040Z",
-      "lastSeen": "2026-12-27T11:53:31.493Z"
+      "lastSeen": "2026-12-27T12:04:23.629Z"
+    },
+    "PRINTER_002": {
+      "deviceId": "PRINTER_002",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAHnU9+8OrMkTwCTeCSPRCdtvarAboLakHYyJl/w/1JJY=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Fax machine",
+        "role": "printer"
+      },
+      "registeredAt": "2026-12-27T13:11:40.512Z",
+      "lastSeen": "2026-12-27T13:11:42.973Z"
+    },
+    "SENSOR_001": {
+      "deviceId": "SENSOR_001",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsAP/ulymc3a9NCKxR1T0EjGfWmCFPgW0GWcRYOTgBRk=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "SENSOR_001",
+        "role": "sensor"
+      },
+      "registeredAt": "2026-12-27T13:17:31.326Z",
+      "lastSeen": "2026-12-27T13:17:31.343Z"
     }
   }
 }

@@ -17,6 +17,14 @@ const WebSocket = require(path.join(NODEJS_DIR, 'node_modules', 'ws'));
 const DEFAULT_GATEWAY_HOST = process.env.GATEWAY_HOST || '127.0.0.1';
 const DEFAULT_GATEWAY_PORT = Number(process.env.GATEWAY_PORT || 3000);
 const STORE_PATH = path.resolve(__dirname, 'data', 'virtual_devices.json');
+const HISTORY_PATH = path.resolve(__dirname, 'data', 'message_history.json');
+
+function writeJsonAtomic(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmpPath, filePath);
+}
 
 const USE_COLOR = !process.env.NO_COLOR;
 const C = {
@@ -49,6 +57,7 @@ class DeviceStore {
   }
 
   _load() {
+    this.devices = new Map();
     try {
       if (!fs.existsSync(this.filePath)) return;
       const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
@@ -85,19 +94,15 @@ class DeviceStore {
   }
 
   _save() {
-    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-    fs.writeFileSync(
-      this.filePath,
-      JSON.stringify({
-        _warning: 'DEVELOPMENT-ONLY STORAGE: Ed25519 private keys are stored in plaintext JSON. Use OS keystore/HSM in production.',
-        nextSequence: this.nextSequence,
-        devices: Object.fromEntries(this.devices.entries()),
-      }, null, 2),
-      'utf8'
-    );
+    writeJsonAtomic(this.filePath, {
+      _warning: 'DEVELOPMENT-ONLY STORAGE: Ed25519 private keys are stored in plaintext JSON. Use OS keystore/HSM in production.',
+      nextSequence: this.nextSequence,
+      devices: Object.fromEntries(this.devices.entries()),
+    });
   }
 
   create(name, type = 'sensor', customId = null) {
+    this._load();
     const id = customId || this._allocateId();
     if (this.devices.has(id)) {
       throw new Error(`Device ID '${id}' already exists`);
@@ -126,6 +131,7 @@ class DeviceStore {
   }
 
   rename(id, newName) {
+    this._load();
     const rec = this.devices.get(id);
     if (!rec) return null;
     rec.name = String(newName || '').trim() || rec.deviceId;
@@ -134,16 +140,19 @@ class DeviceStore {
   }
 
   delete(id) {
+    this._load();
     const existed = this.devices.delete(id);
     if (existed) this._save();
     return existed;
   }
 
   get(id) {
+    this._load();
     return this.devices.get(id) || null;
   }
 
   update(id, patch) {
+    this._load();
     const rec = this.devices.get(id);
     if (!rec) return null;
     Object.assign(rec, patch);
@@ -152,6 +161,7 @@ class DeviceStore {
   }
 
   list() {
+    this._load();
     return Array.from(this.devices.values());
   }
 }
@@ -261,17 +271,21 @@ class VirtualIoTSimulator extends EventEmitter {
     }
     log(`${badge.ok} Sender registered & authenticated`);
 
-    const dstState = await this.syncDeviceStatus(destinationDevice);
-    if (!dstState.gatewayOnline) {
-      return { ok: false, reason: 'gateway_unreachable', message: 'Gateway is unreachable; cannot verify recipient state.' };
+    if (destinationDevice === 'gateway') {
+      log(`${badge.ok} Recipient is first-class endpoint 'gateway'`);
+    } else {
+      const dstState = await this.syncDeviceStatus(destinationDevice);
+      if (!dstState.gatewayOnline) {
+        return { ok: false, reason: 'gateway_unreachable', message: 'Gateway is unreachable; cannot verify recipient state.' };
+      }
+      if (!dstState.registered) {
+        return { ok: false, reason: 'recipient_unregistered', message: `Recipient '${destinationDevice}' is not registered with Gateway.` };
+      }
+      if (!dstState.authenticated) {
+        return { ok: false, reason: 'recipient_unauthenticated', message: `Recipient '${destinationDevice}' is not authenticated.` };
+      }
+      log(`${badge.ok} Recipient registered & authenticated`);
     }
-    if (!dstState.registered) {
-      return { ok: false, reason: 'recipient_unregistered', message: `Recipient '${destinationDevice}' is not registered with Gateway.` };
-    }
-    if (!dstState.authenticated) {
-      return { ok: false, reason: 'recipient_unauthenticated', message: `Recipient '${destinationDevice}' is not authenticated.` };
-    }
-    log(`${badge.ok} Recipient registered & authenticated`);
 
     const session = srcState.activeSessions.find(
       (s) =>
@@ -292,10 +306,12 @@ class VirtualIoTSimulator extends EventEmitter {
       await this.connectWebSocket(sourceDevice);
       log(`${badge.ok} Sender WebSocket connected.`);
     }
-    if (!this.sockets.has(destinationDevice)) {
-      log(`${badge.warn} Recipient WebSocket is DOWN. Connecting ${destinationDevice}...`);
-      await this.connectWebSocket(destinationDevice);
-      log(`${badge.ok} Recipient WebSocket connected.`);
+    if (destinationDevice !== 'gateway' && !dstState.connected && !this.sockets.has(destinationDevice)) {
+      return {
+        ok: false,
+        reason: 'recipient_offline',
+        message: `Recipient '${destinationDevice}' WebSocket is DOWN on the Gateway. Connect it in its own terminal first (cannot open another terminal's socket).`,
+      };
     }
 
     return { ok: true, sessionId: session.sessionId };

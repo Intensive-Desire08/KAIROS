@@ -50,9 +50,22 @@
       "createdAt": "2026-12-27T10:46:07.742Z",
       "registered": true,
       "authenticated": true,
-      "sessionId": "KRS-D6B91963",
+      "sessionId": "KRS-6F2ED42E",
       "suite": "KAIROS-HYBRID-01",
-      "expiresAt": "2026-12-27T13:53:36.414Z"
+      "expiresAt": "2026-12-27T14:28:58.036Z"
+    },
+    "PRINTER_002": {
+      "deviceId": "PRINTER_002",
+      "name": "Fax machine",
+      "type": "printer",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAHnU9+8OrMkTwCTeCSPRCdtvarAboLakHYyJl/w/1JJY=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIDko5044lYixjEdxEwfa/CywvosR8F5RWHhQtjFY3sAw\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T12:35:05.132Z",
+      "registered": true,
+      "authenticated": true,
+      "sessionId": "KRS-7745FDE4",
+      "suite": "KAIROS-HYBRID-01",
+      "expiresAt": "2026-12-27T15:12:36.855Z"
     }
   }
 }

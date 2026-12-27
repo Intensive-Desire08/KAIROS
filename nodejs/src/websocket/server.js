@@ -50,6 +50,28 @@ class GatewayWebSocketServer {
       ws.isAlive = true;
 
       if (deviceId) {
+        if (
+          deviceId !== MONITOR_ID &&
+          deviceId !== DASHBOARD_ID &&
+          this.clients.has(deviceId) &&
+          Array.from(this.clients.get(deviceId)).some((s) => s.readyState === WebSocket.OPEN)
+        ) {
+          this._emit({
+            level: 'WARN',
+            category: 'SYSTEM',
+            event: 'WS_CONFLICT_REJECTED',
+            direction: 'outgoing',
+            deviceId,
+            details: { reason: 'device_already_connected' },
+          });
+          ws.send(JSON.stringify({
+            type: 'error',
+            reason: 'device_already_connected',
+            error: `Device '${deviceId}' already has an active WebSocket connection`,
+          }));
+          ws.close(4009, 'device_already_connected');
+          return;
+        }
         this._registerSocket(deviceId, ws);
         if (deviceId !== MONITOR_ID) {
           this._emit({
@@ -296,7 +318,25 @@ class GatewayWebSocketServer {
         timestamp: new Date().toISOString(),
       }));
 
-      if (target && target !== 'unknown') {
+      if (target === 'gateway') {
+        // First-class Gateway endpoint (V1 void sink: logs, emits, and acknowledges)
+        this._emit({
+          category: 'MESSAGE',
+          event: 'GATEWAY_MESSAGE_RECEIVED',
+          direction: 'incoming',
+          deviceId: source,
+          sessionId,
+          messageId,
+          details: { endpoint: 'gateway', bytes: raw.length },
+        });
+        ws.send(JSON.stringify({
+          type: 'message_ack',
+          message_id: messageId,
+          session_id: sessionId,
+          acknowledged_by: 'gateway',
+          timestamp: new Date().toISOString(),
+        }));
+      } else if (target && target !== 'unknown') {
         const delivered = await this.notifyDevice(target, {
           type: 'device_message',
           message_id: messageId,
