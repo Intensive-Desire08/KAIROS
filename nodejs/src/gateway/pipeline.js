@@ -106,12 +106,15 @@ class GatewayPipeline {
 
     const threat = this.mlClient
       ? await this.mlClient.analyze({
-          session_id: sessionId,
-          source,
-          target,
-          plaintext: '',
-          features: mlFeatures,
-        })
+        session_id: sessionId,
+        source,
+        target,
+        plaintext: '',
+        features: {
+          ...features,
+          protocol: String(protocol || 'websocket').toLowerCase(),
+        },
+      })
       : { threat_score: 0.02, level: 'green', confidence: 0, attack_label: null, fallback: true };
 
     const sessionContext = {

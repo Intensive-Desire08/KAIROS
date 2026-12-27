@@ -154,4 +154,33 @@ describe('VirtualIoTSim <-> Gateway E2E integration', () => {
     expect(synced.authenticated).toBe(false);
     expect(synced.activeSessions.length).toBe(0);
   });
+
+  test('blocklist DELETE returns 404 for unknown IP and prepareForMessage handles peer-to-peer', async () => {
+    const del = await fetch(`http://127.0.0.1:${port}/api/dashboard/blocklist/10.99.99.99`, { method: 'DELETE' });
+    expect(del.status).toBe(404);
+
+    // Setup two fresh devices for prepareForMessage regression test
+    sim.store.create('Peer A', 'sensor', 'PEER_A');
+    sim.store.create('Peer B', 'sensor', 'PEER_B');
+    await sim.registerDevice('PEER_A');
+    await sim.registerDevice('PEER_B');
+    await sim.authenticateDevice('PEER_A');
+    await sim.authenticateDevice('PEER_B');
+    await sim.establishSession('PEER_A', 'PEER_B');
+    await sim.connectWebSocket('PEER_B');
+
+    const prep = await sim.prepareForMessage('PEER_A', 'PEER_B');
+    expect(prep.ok).toBe(true);
+    expect(prep.sessionId).toMatch(/^KRS-/);
+
+    // Duplicate register via JSON message must be rejected with 4009
+    const dupWs = new WebSocket(`ws://127.0.0.1:${port}`);
+    await new Promise((r) => dupWs.once('open', r));
+    const closeInfo = await new Promise((resolve) => {
+      dupWs.on('close', (code, reason) => resolve({ code, reason: reason.toString() }));
+      dupWs.send(JSON.stringify({ type: 'register', deviceId: 'PEER_B' }));
+    });
+    expect(closeInfo.code).toBe(4009);
+    expect(closeInfo.reason).toBe('device_already_connected');
+  });
 });

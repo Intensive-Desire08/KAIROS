@@ -173,8 +173,31 @@ class GatewayWebSocketServer {
     }
 
     if (msg.type === 'register' && msg.deviceId) {
-      this._registerSocket(msg.deviceId, ws);
-      ws.send(JSON.stringify({ type: 'registered', deviceId: msg.deviceId }));
+      const deviceId = msg.deviceId;
+      if (
+        deviceId !== MONITOR_ID &&
+        deviceId !== DASHBOARD_ID &&
+        this.clients.has(deviceId) &&
+        Array.from(this.clients.get(deviceId)).some((s) => s !== ws && s.readyState === WebSocket.OPEN)
+      ) {
+        this._emit({
+          level: 'WARN',
+          category: 'SYSTEM',
+          event: 'WS_CONFLICT_REJECTED',
+          direction: 'outgoing',
+          deviceId,
+          details: { reason: 'device_already_connected' },
+        });
+        ws.send(JSON.stringify({
+          type: 'error',
+          reason: 'device_already_connected',
+          error: `Device '${deviceId}' already has an active WebSocket connection`,
+        }));
+        ws.close(4009, 'device_already_connected');
+        return;
+      }
+      this._registerSocket(deviceId, ws);
+      ws.send(JSON.stringify({ type: 'registered', deviceId }));
       return;
     }
 
@@ -356,6 +379,17 @@ class GatewayWebSocketServer {
             sessionId,
             messageId,
             details: { source, target },
+          });
+        } else {
+          this._emit({
+            level: 'WARN',
+            category: 'MESSAGE',
+            event: 'MESSAGE_UNDELIVERABLE',
+            direction: 'internal',
+            deviceId: target,
+            sessionId,
+            messageId,
+            details: { source, target, reason: 'target_offline' },
           });
         }
       }

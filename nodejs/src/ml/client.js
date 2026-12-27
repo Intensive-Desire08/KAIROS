@@ -87,9 +87,16 @@ class MLClient {
         method: 'POST',
         body: payload,
       });
+      const validLevels = new Set(['green', 'yellow', 'orange', 'red']);
+      const score = result && typeof result.threat_score === 'number' ? result.threat_score : NaN;
+      const level = result && typeof result.level === 'string' ? result.level.toLowerCase() : '';
+      if (!Number.isFinite(score) || score < 0 || score > 1 || !validLevels.has(level)) {
+        throw new Error('ML service returned malformed threat response');
+      }
       this._recordSuccess();
       return {
         ...result,
+        level,
         fallback: false,
         degraded: false,
       };

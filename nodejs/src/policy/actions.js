@@ -313,6 +313,15 @@ class ActionExecutor {
       return { success: false, error: 'Blocklist unavailable' };
     }
 
+    if (!session.sourceIP) {
+      jsonLog(this.logger, 'warn', 'action_failed', {
+        action: 'block_ip',
+        session_id: sessionId,
+        error: 'Session has no sourceIP to block',
+      });
+      return { success: false, error: 'Session has no sourceIP to block' };
+    }
+
     const alreadyBlocked = this.blocklist.isBlocked(session.sourceIP);
     const result = this.blocklist.addIP(session.sourceIP, {
       reason: 'dos_detected',
@@ -498,8 +507,12 @@ class ActionExecutor {
         this.sessionManager.terminateAllSessionsForDevice(session.targetDevice);
       }
       if (this.blocklist) {
-        this.blocklist.addIP(session.sourceIP, { reason: 'severe_threat_detected', sessionId });
-        this.blocklist.addIP(session.targetIP, { reason: 'severe_threat_detected', sessionId });
+        if (session.sourceIP) {
+          this.blocklist.addIP(session.sourceIP, { reason: 'severe_threat_detected', sessionId });
+        }
+        if (session.targetIP) {
+          this.blocklist.addIP(session.targetIP, { reason: 'severe_threat_detected', sessionId });
+        }
       }
       if (this.deviceRegistry) {
         this.deviceRegistry.clearRegistration(session.sourceDevice);

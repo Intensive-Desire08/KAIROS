@@ -287,10 +287,11 @@ class VirtualIoTSimulator extends EventEmitter {
     }
     log(`${badge.ok} Sender registered & authenticated`);
 
+    let dstState = null;
     if (destinationDevice === 'gateway') {
       log(`${badge.ok} Recipient is first-class endpoint 'gateway'`);
     } else {
-      const dstState = await this.syncDeviceStatus(destinationDevice);
+      dstState = await this.syncDeviceStatus(destinationDevice);
       if (!dstState.gatewayOnline) {
         return { ok: false, reason: 'gateway_unreachable', message: 'Gateway is unreachable; cannot verify recipient state.' };
       }
@@ -322,7 +323,7 @@ class VirtualIoTSimulator extends EventEmitter {
       await this.connectWebSocket(sourceDevice);
       log(`${badge.ok} Sender WebSocket connected.`);
     }
-    if (destinationDevice !== 'gateway' && !dstState.connected && !this.sockets.has(destinationDevice)) {
+    if (destinationDevice !== 'gateway' && dstState && !dstState.connected && !this.sockets.has(destinationDevice)) {
       return {
         ok: false,
         reason: 'recipient_offline',
@@ -696,18 +697,7 @@ async function runCli() {
             const prep = await sim.prepareForMessage(src, dst, (m) => console.log(`  ${m}`));
             if (!prep.ok) {
               console.log(`  ${badge.fail} ${prep.message}`);
-            } else if (ch === '7') {
-          console.log(`\n${badge.warn} WARNING: This will PERMANENTLY delete ALL local virtual devices, Ed25519 keys, inboxes, and message/event history in virtual_devices.json.`);
-          console.log(`${badge.info} Gateway registrations are NOT removed automatically.`);
-          const conf = await ask('Type NUKE to confirm: ');
-          if (conf === 'NUKE') {
-            const count = sim.nukeAllLocal();
-            selectedId = null;
-            console.log(`${badge.ok} Nuked ${count} local virtual device(s) and reset storage.`);
-          } else {
-            console.log(`${badge.info} Cancelled.`);
-          }
-        } else {
+            } else {
               console.log(`  ${badge.ok} Both WebSockets are UP. Session is valid.`);
               const msg = await ask('\nEnter message: ');
               const env = sim.sendMessage(src, dst, msg, { sessionId: prep.sessionId });
@@ -727,17 +717,6 @@ async function runCli() {
         } else if (ch === '5') {
           for (const h of sim.history.slice(-20)) {
             console.log(`  [${h.direction}] ${h.deviceId} ${h.message_id || ''} "${h.payload || ''}"`);
-          }
-        } else if (ch === '7') {
-          console.log(`\n${badge.warn} WARNING: This will PERMANENTLY delete ALL local virtual devices, Ed25519 keys, inboxes, and message/event history in virtual_devices.json.`);
-          console.log(`${badge.info} Gateway registrations are NOT removed automatically.`);
-          const conf = await ask('Type NUKE to confirm: ');
-          if (conf === 'NUKE') {
-            const count = sim.nukeAllLocal();
-            selectedId = null;
-            console.log(`${badge.ok} Nuked ${count} local virtual device(s) and reset storage.`);
-          } else {
-            console.log(`${badge.info} Cancelled.`);
           }
         } else {
           console.log(`${badge.warn} Invalid choice.`);
@@ -804,17 +783,6 @@ async function runCli() {
               await new Promise((r) => setTimeout(r, 150));
             }
           } else console.log(`${badge.warn} Connect a device first.`);
-        } else if (ch === '7') {
-          console.log(`\n${badge.warn} WARNING: This will PERMANENTLY delete ALL local virtual devices, Ed25519 keys, inboxes, and message/event history in virtual_devices.json.`);
-          console.log(`${badge.info} Gateway registrations are NOT removed automatically.`);
-          const conf = await ask('Type NUKE to confirm: ');
-          if (conf === 'NUKE') {
-            const count = sim.nukeAllLocal();
-            selectedId = null;
-            console.log(`${badge.ok} Nuked ${count} local virtual device(s) and reset storage.`);
-          } else {
-            console.log(`${badge.info} Cancelled.`);
-          }
         } else {
           console.log(`${badge.warn} Invalid choice.`);
         }

@@ -384,45 +384,6 @@ function createApiRouter(deps = {}) {
     return res.json({ status: 'revoked', deviceId, sessionsTerminated });
   });
 
-  // POST /api/devices/nuke (localhost admin only — unregisters all IoT devices & clears sessions/auth)
-  router.post('/devices/nuke', requireLocalAdmin, (_req, res) => {
-    const devices = deviceRegistry ? deviceRegistry.listDevices() : [];
-    let socketsClosed = 0;
-    if (webSocketServer) {
-      for (const [id, set] of Array.from(webSocketServer.clients.entries())) {
-        if (id === '__monitor__' || id === '__dashboard__') continue;
-        for (const ws of Array.from(set)) {
-          ws.close();
-          socketsClosed += 1;
-        }
-      }
-    }
-    const sessionsTerminated = sessionManager ? sessionManager.sessions.size : 0;
-    if (sessionManager) {
-      sessionManager.sessions.clear();
-      sessionManager.challenges.clear();
-      if (sessionManager.authenticatedDevices) {
-        sessionManager.authenticatedDevices.clear();
-      }
-    }
-    for (const d of devices) {
-      deviceRegistry.removeDevice(d.deviceId);
-    }
-    emit({
-      level: 'WARN',
-      category: 'DEVICE',
-      event: 'DEVICES_NUKED',
-      direction: 'internal',
-      details: { devicesRemoved: devices.length, sessionsTerminated, socketsClosed },
-    });
-    return res.json({
-      status: 'nuked',
-      devicesRemoved: devices.length,
-      sessionsTerminated,
-      socketsClosed,
-    });
-  });
-
   // GET /api/devices/:deviceId/sessions
   router.get('/devices/:deviceId/sessions', (req, res) => {
     const { deviceId } = req.params;
@@ -522,8 +483,8 @@ function createApiRouter(deps = {}) {
     if (!pipeline || !pipeline.blocklist) {
       return res.status(503).json({ error: 'Blocklist unavailable' });
     }
-    const removed = pipeline.blocklist.removeIP(ip);
-    if (!removed) {
+    const result = pipeline.blocklist.removeIP(ip);
+    if (!result || !result.removed) {
       return res.status(404).json({ error: `IP ${ip} not found in blocklist` });
     }
     emit({

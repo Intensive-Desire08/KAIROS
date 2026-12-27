@@ -133,11 +133,11 @@ class FeatureExtractor {
     const totalPackets = state.totalPackets;
 
     const features = {
-      data_length: Number(dataLength) || 0,
+      data_length: Math.min(65535, Math.max(0, Math.round(Number(dataLength) || 0))),
       protocol_encoded: PROTOCOL_ENCODING[String(protocol).toLowerCase()] ?? 0,
       packet_rate: Number((totalPackets / durationSec).toFixed(4)),
-      avg_packet_size: totalPackets > 0 ? Number((totalBytes / totalPackets).toFixed(4)) : 0,
-      destination_diversity: state.destinations.size,
+      avg_packet_size: totalPackets > 0 ? Math.min(65535, Number((totalBytes / totalPackets).toFixed(4))) : 0,
+      destination_diversity: Math.min(255, state.destinations.size),
       failed_logins: state.failedLogins,
       session_duration: Number(durationSec.toFixed(4)),
       total_packets: totalPackets,
