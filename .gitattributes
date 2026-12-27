@@ -1,0 +1,3 @@
+# Preserve binary ML model artifacts verbatim across macOS, Linux, and Windows
+*.pkl binary
+*.ubj binary
