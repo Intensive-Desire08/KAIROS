@@ -1,5 +1,71 @@
 {
   "_warning": "DEVELOPMENT-ONLY STORAGE: Ed25519 private keys are stored in plaintext JSON. Use OS keystore/HSM in production.",
-  "nextSequence": 1,
-  "devices": {}
+  "nextSequence": 5,
+  "devices": {
+    "SENSOR_001": {
+      "deviceId": "SENSOR_001",
+      "name": "Room Temperature sensor",
+      "type": "sensor",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAUmBsea7g4ca3lDt2IwjIF+8sJ/pkOBeqgwHFVp/4jwY=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIBOwlh5BW3jSL527q/TT1L6vOhnV4Z/smFlLy+8zQ/hc\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T16:38:35.375Z",
+      "registered": true,
+      "authenticated": true,
+      "sessionId": null,
+      "suite": null,
+      "expiresAt": null
+    },
+    "SENSOR_002": {
+      "deviceId": "SENSOR_002",
+      "name": "Room Humidity sensor",
+      "type": "sensor",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA+s3ldfZJKzhPiHObWjbScYMdqd/rcbaU7MFSptaccMY=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIO6uRJ8UhxU4F1BsSCKjCI4vhuW1Yzno3xQkJnZ7BX05\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T16:38:52.502Z",
+      "registered": true,
+      "authenticated": true,
+      "sessionId": "KRS-4ABE63E7",
+      "suite": "KAIROS-HYBRID-01",
+      "expiresAt": "2026-12-27T19:44:55.803Z"
+    },
+    "SENSOR_003": {
+      "deviceId": "SENSOR_003",
+      "name": "Hall Fire sensor",
+      "type": "sensor",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAXVQ9E2ppGsBu86AZK5aP+qmeA2hVSGNUJRbUH4JJhgU=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEINlttqOEfjba+J0iEYX4St5MDP6WVsx8IUXaXqlVzJ0v\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T16:39:12.244Z",
+      "registered": true,
+      "authenticated": false,
+      "sessionId": null,
+      "suite": null,
+      "expiresAt": null
+    },
+    "PRINTER_001": {
+      "deviceId": "PRINTER_001",
+      "name": "Printer",
+      "type": "printer",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAXrB967FrM8vDEokp1WXB4Xyb/dqrLUysv7fz29n30H0=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIJv7AwkIeEI6WumJlue+dltvyUFrRBLytB5cqfqFPIha\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T16:39:39.364Z",
+      "registered": true,
+      "authenticated": true,
+      "sessionId": "KRS-E1D1E0B2",
+      "suite": "KAIROS-HYBRID-01",
+      "expiresAt": "2026-12-27T18:56:54.547Z"
+    },
+    "PRINTER_002": {
+      "deviceId": "PRINTER_002",
+      "name": "Fax Machine",
+      "type": "printer",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAv6yhzcSnFOpqbmsdGT6YtlOev3X0fINJ/i+d/yr1Gck=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIM7OFCuNdkoFM6iCYsJqpffHVlUllUNaFTsQ6QSYgyVr\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T16:39:51.816Z",
+      "registered": true,
+      "authenticated": true,
+      "sessionId": null,
+      "suite": null,
+      "expiresAt": null
+    }
+  }
 }

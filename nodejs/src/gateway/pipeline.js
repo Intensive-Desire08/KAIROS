@@ -12,6 +12,7 @@ const { AuditLedger } = require('../policy/auditLedger');
 class GatewayPipeline {
   constructor(deps = {}) {
     this.logger = deps.logger || null;
+    this.eventBus = deps.eventBus || null;
     this.sessionManager = deps.sessionManager || null;
     this.deviceRegistry = deps.deviceRegistry || null;
     this.cryptoEngine = deps.cryptoEngine || null;
@@ -129,6 +130,23 @@ class GatewayPipeline {
     for (const action of actions) {
       const outcome = await executeAction(this.actionExecutor, action);
       results.push({ type: action.type, ...outcome });
+      if (this.eventBus) {
+        this.eventBus.emitEvent({
+          level: outcome && outcome.success === false ? 'WARN' : 'INFO',
+          category: 'SECURITY',
+          event: 'DTRE_ACTION_EXECUTED',
+          direction: 'internal',
+          deviceId: source,
+          sessionId,
+          details: {
+            action: action.type,
+            threat_score: threat.threat_score,
+            threat_level: threat.level,
+            success: outcome ? outcome.success : undefined,
+            error: outcome && outcome.error ? outcome.error : undefined,
+          },
+        });
+      }
     }
 
     const blocked = actions.some((a) => a.type === 'block_ip' || a.type === 'full_session_reset');

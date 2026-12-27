@@ -299,6 +299,21 @@ class GatewayWebSocketServer {
           ws.send(JSON.stringify({ type: 'error', message_id: messageId, reason: 'sender_not_session_participant', error: 'Sender is not a participant in this session' }));
           return;
         }
+        const isTargetParticipant = activeSession.sourceDevice === target || activeSession.targetDevice === target;
+        if (!isTargetParticipant) {
+          this._emit({
+            level: 'WARN',
+            category: 'SECURITY',
+            event: 'MESSAGE_REJECTED',
+            direction: 'outgoing',
+            deviceId: source,
+            sessionId,
+            messageId,
+            details: { target, reason: 'target_not_session_participant' },
+          });
+          ws.send(JSON.stringify({ type: 'error', message_id: messageId, reason: 'target_not_session_participant', error: 'Recipient is not a participant in this session' }));
+          return;
+        }
       }
 
       let result = { allowed: true, threat: null, actions: [] };

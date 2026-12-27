@@ -1,3 +1,54 @@
 {
-  "devices": {}
+  "devices": {
+    "SENSOR_001": {
+      "deviceId": "SENSOR_001",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAUmBsea7g4ca3lDt2IwjIF+8sJ/pkOBeqgwHFVp/4jwY=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Room Temperature sensor",
+        "role": "sensor"
+      },
+      "registeredAt": "2026-12-27T16:40:11.877Z",
+      "lastSeen": "2026-12-27T17:44:39.785Z"
+    },
+    "SENSOR_002": {
+      "deviceId": "SENSOR_002",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA+s3ldfZJKzhPiHObWjbScYMdqd/rcbaU7MFSptaccMY=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Room Humidity sensor",
+        "role": "sensor"
+      },
+      "registeredAt": "2026-12-27T16:40:44.658Z",
+      "lastSeen": "2026-12-27T17:44:49.660Z"
+    },
+    "SENSOR_003": {
+      "deviceId": "SENSOR_003",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAXVQ9E2ppGsBu86AZK5aP+qmeA2hVSGNUJRbUH4JJhgU=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Hall Fire sensor",
+        "role": "sensor"
+      },
+      "registeredAt": "2026-12-27T16:41:15.751Z",
+      "lastSeen": "2026-12-27T16:41:15.751Z"
+    },
+    "PRINTER_001": {
+      "deviceId": "PRINTER_001",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAXrB967FrM8vDEokp1WXB4Xyb/dqrLUysv7fz29n30H0=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Printer",
+        "role": "printer"
+      },
+      "registeredAt": "2026-12-27T16:41:43.753Z",
+      "lastSeen": "2026-12-27T16:56:51.249Z"
+    },
+    "PRINTER_002": {
+      "deviceId": "PRINTER_002",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAv6yhzcSnFOpqbmsdGT6YtlOev3X0fINJ/i+d/yr1Gck=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Fax Machine",
+        "role": "printer"
+      },
+      "registeredAt": "2026-12-27T16:42:02.266Z",
+      "lastSeen": "2026-12-27T16:57:07.169Z"
+    }
+  }
 }

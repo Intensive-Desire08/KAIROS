@@ -18,6 +18,7 @@ const DEFAULT_GATEWAY_HOST = process.env.GATEWAY_HOST || '127.0.0.1';
 const DEFAULT_GATEWAY_PORT = Number(process.env.GATEWAY_PORT || 3000);
 const STORE_PATH = path.resolve(__dirname, 'data', 'virtual_devices.json');
 const HISTORY_PATH = path.resolve(__dirname, 'data', 'message_history.json');
+const SIM_LOG_PATH = path.resolve(__dirname, 'logs', 'virtual_iot_sim.log');
 
 function writeJsonAtomic(filePath, data) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -216,12 +217,19 @@ class VirtualIoTSimulator extends EventEmitter {
   _logEvent(event, deviceId = null, details = {}) {
     const entry = {
       timestamp: new Date().toISOString(),
+      pid: process.pid,
       event,
       deviceId,
       details,
     };
     this.events.push(entry);
     if (this.events.length > 300) this.events.shift();
+    try {
+      fs.mkdirSync(path.dirname(SIM_LOG_PATH), { recursive: true });
+      fs.appendFileSync(SIM_LOG_PATH, `${JSON.stringify(entry)}\n`, 'utf8');
+    } catch (_err) {
+      // non-fatal diagnostic log error
+    }
     this.emit('event', entry);
     return entry;
   }
@@ -274,7 +282,7 @@ class VirtualIoTSimulator extends EventEmitter {
     }
   }
 
-  async prepareForMessage(sourceDevice, destinationDevice, log = () => {}) {
+  async prepareForMessage(sourceDevice, destinationDevice, log = () => {}, confirmOpenRecipient = null) {
     const srcState = await this.syncDeviceStatus(sourceDevice);
     if (!srcState.gatewayOnline) {
       return { ok: false, reason: 'gateway_unreachable', message: 'Gateway is unreachable; cannot verify state.' };
@@ -324,11 +332,18 @@ class VirtualIoTSimulator extends EventEmitter {
       log(`${badge.ok} Sender WebSocket connected.`);
     }
     if (destinationDevice !== 'gateway' && dstState && !dstState.connected && !this.sockets.has(destinationDevice)) {
-      return {
-        ok: false,
-        reason: 'recipient_offline',
-        message: `Recipient '${destinationDevice}' WebSocket is DOWN on the Gateway. Connect it in its own terminal first (cannot open another terminal's socket).`,
-      };
+      const shouldOpen = confirmOpenRecipient ? await confirmOpenRecipient(destinationDevice) : false;
+      if (shouldOpen) {
+        log(`${badge.warn} Connecting recipient ${destinationDevice} in this terminal...`);
+        await this.connectWebSocket(destinationDevice);
+        log(`${badge.ok} Recipient WebSocket connected.`);
+      } else {
+        return {
+          ok: false,
+          reason: 'recipient_offline',
+          message: `Recipient '${destinationDevice}' WebSocket is DOWN on the Gateway. Connect it in its own terminal first.`,
+        };
+      }
     }
 
     return { ok: true, sessionId: session.sessionId };
@@ -694,7 +709,12 @@ async function runCli() {
           else {
             const dst = (await ask('Destination Device [SENSOR_002]: ')) || 'SENSOR_002';
             console.log(`\n[Message Delivery Preparation]\nSender: ${src}  Recipient: ${dst}`);
-            const prep = await sim.prepareForMessage(src, dst, (m) => console.log(`  ${m}`));
+            const prep = await sim.prepareForMessage(
+              src,
+              dst,
+              (m) => console.log(`  ${m}`),
+              async (id) => ((await ask(`  [!] Recipient '${id}' WebSocket is DOWN. Open it in THIS terminal? [y/N]: `)).toLowerCase() === 'y')
+            );
             if (!prep.ok) {
               console.log(`  ${badge.fail} ${prep.message}`);
             } else {
@@ -775,14 +795,25 @@ async function runCli() {
           } else console.log(`${badge.warn} Connect a device first.`);
         } else if (ch === '5') {
           const id = await ensureSelected();
-          if (id && sim.sockets.has(id)) {
+          if (!id) console.log(`${badge.warn} Create a device first.`);
+          else {
             const dst = (await ask('Destination [SENSOR_002]: ')) || 'SENSOR_002';
-            for (let i = 1; i <= 5; i++) {
-              const env = sim.sendMessage(id, dst, `Telemetry sample #${i} temp=${(22 + i * 0.4).toFixed(1)}C`);
-              console.log(`  Sent ${env.message_id} (#${i})`);
-              await new Promise((r) => setTimeout(r, 150));
+            const prep = await sim.prepareForMessage(
+              id,
+              dst,
+              (m) => console.log(`  ${m}`),
+              async (targetId) => ((await ask(`  [!] Recipient '${targetId}' WebSocket is DOWN. Open it in THIS terminal? [y/N]: `)).toLowerCase() === 'y')
+            );
+            if (!prep.ok) {
+              console.log(`  ${badge.fail} ${prep.message}`);
+            } else {
+              for (let i = 1; i <= 5; i++) {
+                const env = sim.sendMessage(id, dst, `Telemetry sample #${i} temp=${(22 + i * 0.4).toFixed(1)}C`, { sessionId: prep.sessionId });
+                console.log(`  Sent ${env.message_id} (#${i}) session=${prep.sessionId}`);
+                await new Promise((r) => setTimeout(r, 150));
+              }
             }
-          } else console.log(`${badge.warn} Connect a device first.`);
+          }
         } else {
           console.log(`${badge.warn} Invalid choice.`);
         }

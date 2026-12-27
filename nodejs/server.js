@@ -58,6 +58,7 @@ function createApp(deps = {}) {
   });
   const pipeline = deps.pipeline || new GatewayPipeline({
     logger,
+    eventBus,
     sessionManager,
     deviceRegistry,
     cryptoEngine,

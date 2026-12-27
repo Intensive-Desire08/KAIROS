@@ -62,8 +62,10 @@ class EntropyClient {
 
     try {
       const data = await this._request(`/entropy?bytes=${encodeURIComponent(length)}`);
-      const b64 = data.bytes || data.base64;
-      if (typeof b64 === 'string' && b64.length > 0) {
+      const b64 = (typeof data.base64 === 'string' && data.base64.length > 0)
+        ? data.base64
+        : (typeof data.bytes === 'string' && data.bytes.length > 0 ? data.bytes : null);
+      if (b64) {
         return Buffer.from(b64, 'base64');
       }
       throw new Error('Entropy response missing bytes payload');
