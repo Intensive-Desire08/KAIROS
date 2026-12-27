@@ -149,3 +149,11 @@ Thumbs.db
 
 # Local configuration
 config/local_*.json
+
+# Large raw/derived ML datasets (do not commit)
+python/data/CIC IDS 2017/
+python/data/TrafficLabelling*/
+python/data/cic_ids_2017/*.csv
+python/data/**/*.zip
+python/data/*.zip
+python/data/**/*.parquet
