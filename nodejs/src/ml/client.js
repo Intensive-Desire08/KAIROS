@@ -40,7 +40,7 @@ class MLClient {
   _fallbackResponse() {
     return {
       threat_score: this.fallbackScore,
-      level: 'green',
+      level: 'unavailable',
       confidence: 0,
       attack_label: null,
       fallback: true,
@@ -88,9 +88,25 @@ class MLClient {
         body: payload,
       });
       const validLevels = new Set(['green', 'yellow', 'orange', 'red']);
+      const validAttackLabels = new Set(['DOS', 'BRUTE_FORCE', 'PORT_SCAN']);
       const score = result && typeof result.threat_score === 'number' ? result.threat_score : NaN;
       const level = result && typeof result.level === 'string' ? result.level.toLowerCase() : '';
-      if (!Number.isFinite(score) || score < 0 || score > 1 || !validLevels.has(level)) {
+      const confidence = result && typeof result.confidence === 'number' ? result.confidence : NaN;
+      const attackLabel = result ? result.attack_label : undefined;
+      const validLabel =
+        attackLabel === null ||
+        attackLabel === undefined ||
+        (typeof attackLabel === 'string' && validAttackLabels.has(attackLabel));
+      if (
+        !Number.isFinite(score) ||
+        score < 0 ||
+        score > 1 ||
+        !validLevels.has(level) ||
+        !Number.isFinite(confidence) ||
+        confidence < 0 ||
+        confidence > 1 ||
+        !validLabel
+      ) {
         throw new Error('ML service returned malformed threat response');
       }
       this._recordSuccess();

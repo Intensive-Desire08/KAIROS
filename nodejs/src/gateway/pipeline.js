@@ -20,6 +20,7 @@ class GatewayPipeline {
     this.webSocketServer = deps.webSocketServer || null;
     this.featureExtractor = deps.featureExtractor || null;
     this.mlClient = deps.mlClient || null;
+    this.mlFailurePolicy = deps.mlFailurePolicy || 'fail_open_flagged';
 
     this.blocklist = deps.blocklist || new Blocklist();
     this.rateLimiter = deps.rateLimiter || new RateLimiter();
@@ -56,6 +57,33 @@ class GatewayPipeline {
       throw new Error('sessionId is required');
     }
 
+    if (this.sessionManager && typeof this.sessionManager.isRotating === 'function' && this.sessionManager.isRotating(sessionId)) {
+      this.auditLedger.append('traffic_blocked_rotating', sessionId, {
+        reason: 'session_rotating',
+        source,
+        target,
+      });
+      if (this.eventBus) {
+        this.eventBus.emitEvent({
+          level: 'INFO',
+          category: 'SECURITY',
+          event: 'TRAFFIC_BLOCKED_ROTATING',
+          direction: 'internal',
+          deviceId: source,
+          sessionId,
+          details: { target, reason: 'session_rotating' },
+        });
+      }
+      return {
+        allowed: false,
+        reason: 'session_rotating',
+        sessionId,
+        threat: null,
+        actions: [],
+        results: [],
+      };
+    }
+
     if (sourceIP && this.blocklist.isBlocked(sourceIP)) {
       this.auditLedger.append('traffic_blocked', sessionId, { reason: 'ip_blocked', sourceIP });
       return {
@@ -68,7 +96,7 @@ class GatewayPipeline {
       };
     }
 
-    if (source && !this.rateLimiter.checkLimit(source)) {
+    if (source && !this.rateLimiter.checkLimit(source).allowed) {
       this.auditLedger.append('traffic_rate_limited', sessionId, { reason: 'rate_limit', source });
       return {
         allowed: false,
@@ -81,6 +109,7 @@ class GatewayPipeline {
     }
 
     let features = {};
+    let warmup = false;
     if (this.featureExtractor) {
       this.featureExtractor.recordPacket({
         sessionId,
@@ -91,6 +120,9 @@ class GatewayPipeline {
         failedLogin,
         timestamp,
       });
+      warmup = typeof this.featureExtractor.isWarmup === 'function'
+        ? this.featureExtractor.isWarmup(sessionId)
+        : false;
       features = this.featureExtractor.extract({
         sessionId,
         dataLength: byteLength,
@@ -100,10 +132,44 @@ class GatewayPipeline {
       });
     }
 
-    const mlFeatures = {
-      ...features,
-      protocol,
-    };
+    if (warmup) {
+      this.auditLedger.append('feature_warmup', sessionId, {
+        source,
+        target,
+        total_packets: features.total_packets,
+        reason: 'insufficient_observations',
+      });
+      if (this.eventBus) {
+        this.eventBus.emitEvent({
+          level: 'INFO',
+          category: 'SECURITY',
+          event: 'FEATURE_WARMUP',
+          direction: 'internal',
+          deviceId: source,
+          sessionId,
+          details: {
+            total_packets: features.total_packets,
+            reason: 'insufficient_observations',
+          },
+        });
+      }
+      return {
+        allowed: true,
+        warmup: true,
+        sessionId,
+        threat: {
+          threat_score: null,
+          level: 'warmup',
+          confidence: null,
+          attack_label: null,
+          warmup: true,
+          fallback: false,
+          degraded: false,
+        },
+        actions: [],
+        results: [],
+      };
+    }
 
     const threat = this.mlClient
       ? await this.mlClient.analyze({
@@ -116,7 +182,72 @@ class GatewayPipeline {
           protocol: String(protocol || 'websocket').toLowerCase(),
         },
       })
-      : { threat_score: 0.02, level: 'green', confidence: 0, attack_label: null, fallback: true };
+      : { threat_score: 0.02, level: 'unavailable', confidence: 0, attack_label: null, fallback: true, degraded: false };
+
+    if (threat && threat.fallback === true) {
+      const annotatedThreat = {
+        ...threat,
+        ml_unavailable: true,
+        failure_policy: this.mlFailurePolicy,
+      };
+      this.auditLedger.append('ml_unavailable_fallback', sessionId, {
+        source,
+        target,
+        failure_policy: this.mlFailurePolicy,
+        degraded: Boolean(threat.degraded),
+        fallback: true,
+      });
+      if (this.eventBus) {
+        this.eventBus.emitEvent({
+          level: 'WARN',
+          category: 'SECURITY',
+          event: 'ML_UNAVAILABLE_FALLBACK',
+          direction: 'internal',
+          deviceId: source,
+          sessionId,
+          details: {
+            failure_policy: this.mlFailurePolicy,
+            degraded: Boolean(threat.degraded),
+            ml_fallback: true,
+          },
+        });
+      }
+
+      if (this.mlFailurePolicy === 'fail_closed') {
+        const quarantineAction = {
+          type: 'quarantine_ml_unavailable',
+          sessionId,
+          severity: 'high',
+          reason: 'ml_unavailable',
+        };
+        return {
+          allowed: false,
+          reason: 'ml_unavailable',
+          mlUnavailable: true,
+          sessionId,
+          threat: annotatedThreat,
+          actions: [quarantineAction],
+          results: [{ type: quarantineAction.type, success: true }],
+        };
+      }
+
+      const fallbackAction = {
+        type: 'verbose_logging',
+        sessionId,
+        severity: 'low',
+        reason: 'ml_unavailable_fail_open',
+      };
+      const outcome = await executeAction(this.actionExecutor, fallbackAction);
+      return {
+        allowed: true,
+        reason: 'ml_unavailable_fail_open',
+        mlUnavailable: true,
+        sessionId,
+        threat: annotatedThreat,
+        actions: [fallbackAction],
+        results: [{ type: fallbackAction.type, ...outcome }],
+      };
+    }
 
     const sessionContext = {
       sessionId,

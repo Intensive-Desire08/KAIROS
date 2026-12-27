@@ -66,6 +66,7 @@ function createApp(deps = {}) {
     webSocketServer,
     featureExtractor,
     mlClient,
+    mlFailurePolicy: cfg.ml.failure_policy,
   });
   webSocketServer.pipeline = pipeline;
 
@@ -92,6 +93,14 @@ function createApp(deps = {}) {
       entropyStatus = { reachable: false, error: err.message };
     }
 
+    let mlStatus = { ...mlClient.getStatus(), reachable: false };
+    try {
+      const health = await mlClient.getHealth();
+      mlStatus = { ...mlClient.getStatus(), reachable: true, health };
+    } catch (err) {
+      mlStatus = { ...mlClient.getStatus(), reachable: false, healthError: err.message };
+    }
+
     res.json({
       service: 'kairos-gateway',
       version: '0.4.0',
@@ -102,7 +111,7 @@ function createApp(deps = {}) {
       },
       dependencies: {
         entropy: entropyStatus,
-        ml: mlClient.getStatus(),
+        ml: mlStatus,
       },
       activeSessions: sessionManager.getActiveCount(),
       connectedWebSockets: webSocketServer.getConnectedCount(),

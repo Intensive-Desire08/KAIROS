@@ -65,10 +65,17 @@ class EntropyClient {
       const b64 = (typeof data.base64 === 'string' && data.base64.length > 0)
         ? data.base64
         : (typeof data.bytes === 'string' && data.bytes.length > 0 ? data.bytes : null);
-      if (b64) {
-        return Buffer.from(b64, 'base64');
+      if (!b64) {
+        throw new Error('Entropy response missing bytes payload');
       }
-      throw new Error('Entropy response missing bytes payload');
+      if (b64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) {
+        throw new Error('Entropy response contains invalid base64 payload');
+      }
+      const buf = Buffer.from(b64, 'base64');
+      if (buf.length !== length) {
+        throw new Error(`Entropy response byte length mismatch: expected ${length}, got ${buf.length}`);
+      }
+      return buf;
     } catch (err) {
       if (this.allowFallback) {
         if (this.logger) {

@@ -6,12 +6,20 @@ const { RateLimiter } = require('../../src/policy/rateLimiter');
 const { baseSessionContext } = require('../fixtures/testData');
 
 function makeMockSessionManager(session = baseSessionContext) {
+  const state = {
+    ...session,
+    keyEpoch: 1,
+    status: 'active',
+    pendingRotation: null,
+    previousKey: null,
+    rotationCount: session.rotationCount || 0,
+  };
   return {
-    getSession: jest.fn((id) => (id === session.sessionId ? { ...session } : null)),
-    updateKey: jest.fn(),
+    getSession: jest.fn((id) => (id === state.sessionId ? state : null)),
+    updateKey: jest.fn((_id, key) => { state.sessionKey = key; }),
     updateExpiry: jest.fn(),
-    incrementRotationCount: jest.fn(),
-    terminateSession: jest.fn(),
+    incrementRotationCount: jest.fn(() => { state.rotationCount += 1; }),
+    terminateSession: jest.fn(() => { state.status = 'terminated'; }),
     terminateSessionsByIP: jest.fn(),
     terminateAllSessionsForDevice: jest.fn(),
   };
@@ -25,15 +33,33 @@ function makeExecutor(overrides = {}) {
   const entropyPool = overrides.entropyPool || {
     getRandomBytes: jest.fn(async (n) => require('crypto').randomBytes(n)),
   };
+  let executor;
   const webSocketServer = overrides.webSocketServer || {
-    notifyDevice: jest.fn(async () => true),
+    notifyDevice: jest.fn(async (deviceId, msg) => {
+      if (executor && msg && msg.type === 'key_rotate_prepare') {
+        executor.handlePrepareAck(deviceId, {
+          session_id: msg.session_id,
+          rotation_id: msg.rotation_id,
+          epoch: msg.epoch,
+          status: 'ok',
+        });
+      } else if (executor && msg && msg.type === 'key_rotate_commit') {
+        executor.handleCommitAck(deviceId, {
+          session_id: msg.session_id,
+          rotation_id: msg.rotation_id,
+          epoch: msg.epoch,
+          status: 'ok',
+        });
+      }
+      return true;
+    }),
     sendError: jest.fn(async () => true),
   };
   const blocklist = overrides.blocklist || new Blocklist('/tmp/kairos_test_blocklist.json');
   const rateLimiter = overrides.rateLimiter || new RateLimiter();
   const logger = overrides.logger || { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
 
-  return new ActionExecutor({
+  executor = new ActionExecutor({
     sessionManager,
     cryptoEngine,
     entropyPool,
@@ -42,20 +68,25 @@ function makeExecutor(overrides = {}) {
     blocklist,
     rateLimiter,
     logger,
+    rotationAckTimeoutMs: overrides.rotationAckTimeoutMs ?? 50,
+    rotationMaxRetries: overrides.rotationMaxRetries ?? 0,
+    rotationRetryDelayMs: overrides.rotationRetryDelayMs ?? 0,
   });
+  return executor;
 }
 
 describe('rotateSessionKey()', () => {
-  test('generates a new key, encrypts for both devices, notifies both', async () => {
+  test('completes two-phase prepare/commit ACK for both devices', async () => {
     const executor = makeExecutor();
     const result = await executor.rotateSessionKey(baseSessionContext.sessionId);
 
     expect(result.success).toBe(true);
-    expect(result.newKey).toBeInstanceOf(Buffer);
-    expect(result.newKey.length).toBe(32);
+    expect(result.committed).toBe(true);
+    expect(result.keyEpoch).toBe(2);
     expect(result.encryptedKeys.source).toBeDefined();
     expect(result.encryptedKeys.target).toBeDefined();
-    expect(executor.webSocketServer.notifyDevice).toHaveBeenCalledTimes(2);
+    // 2 prepare + 2 commit notifications
+    expect(executor.webSocketServer.notifyDevice).toHaveBeenCalledTimes(4);
     expect(executor.sessionManager.updateKey).toHaveBeenCalled();
     expect(executor.sessionManager.incrementRotationCount).toHaveBeenCalled();
   });
@@ -66,7 +97,7 @@ describe('rotateSessionKey()', () => {
     expect(result.success).toBe(false);
   });
 
-  test('continues (success=true) even if WebSocket notification fails', async () => {
+  test('fails safely without updating key when WebSocket notification fails (D10)', async () => {
     const webSocketServer = {
       notifyDevice: jest.fn(async () => {
         throw new Error('socket closed');
@@ -74,7 +105,10 @@ describe('rotateSessionKey()', () => {
     };
     const executor = makeExecutor({ webSocketServer });
     const result = await executor.rotateSessionKey(baseSessionContext.sessionId);
-    expect(result.success).toBe(true);
+    expect(result.success).toBe(false);
+    expect(result.committed).toBe(false);
+    expect(result.error_code).toBe('WEBSOCKET_SEND_FAILED');
+    expect(executor.sessionManager.updateKey).not.toHaveBeenCalled();
   });
 
   test('records rotation metrics, audit ledger, and enforces replay protection', async () => {
@@ -89,7 +123,7 @@ describe('rotateSessionKey()', () => {
     const metrics = executor.getRotationMetrics();
     expect(metrics.count).toBe(1);
     expect(metrics.medianMs).toBeGreaterThanOrEqual(0);
-    expect(executor.auditLedger.verify()).toEqual({ valid: true, length: 1 });
+    expect(executor.auditLedger.verify()).toEqual({ valid: true, length: 6 });
     expect(executor.verifyReplayNonce('abc123')).toBe(true);
     expect(executor.verifyReplayNonce('abc123')).toBe(false);
   });

@@ -42,7 +42,13 @@ function shannonEntropy(values) {
 class FeatureExtractor {
   constructor(options = {}) {
     this.maxSamples = options.maxSamples || 256;
+    this.minPacketsForRate = options.minPacketsForRate !== undefined ? options.minPacketsForRate : 2;
     this.sessions = new Map();
+  }
+
+  isWarmup(sessionId) {
+    const state = this.sessions.get(sessionId);
+    return !state || state.totalPackets < this.minPacketsForRate;
   }
 
   _getOrCreateState(sessionId, now = Date.now()) {
@@ -128,14 +134,17 @@ class FeatureExtractor {
     }
 
     const state = this._getOrCreateState(sessionId, timestamp);
-    const durationSec = Math.max(0.001, (timestamp - state.startedAt) / 1000);
     const totalBytes = state.bytesSent + state.bytesReceived;
     const totalPackets = state.totalPackets;
+    const elapsedMs = Math.max(0, timestamp - state.startedAt);
+    const inWarmup = totalPackets < this.minPacketsForRate;
+    const durationSec = inWarmup ? elapsedMs / 1000 : Math.max(0.001, elapsedMs / 1000);
+    const packetRate = inWarmup ? 0 : Number((totalPackets / durationSec).toFixed(4));
 
     const features = {
       data_length: Math.min(65535, Math.max(0, Math.round(Number(dataLength) || 0))),
       protocol_encoded: PROTOCOL_ENCODING[String(protocol).toLowerCase()] ?? 0,
-      packet_rate: Number((totalPackets / durationSec).toFixed(4)),
+      packet_rate: packetRate,
       avg_packet_size: totalPackets > 0 ? Math.min(65535, Number((totalBytes / totalPackets).toFixed(4))) : 0,
       destination_diversity: Math.min(255, state.destinations.size),
       failed_logins: state.failedLogins,

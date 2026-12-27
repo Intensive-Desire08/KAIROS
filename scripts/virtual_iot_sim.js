@@ -13,6 +13,7 @@ const readline = require('readline');
 
 const NODEJS_DIR = path.resolve(__dirname, '..', 'nodejs');
 const WebSocket = require(path.join(NODEJS_DIR, 'node_modules', 'ws'));
+const { CryptoEngine } = require(path.join(NODEJS_DIR, 'src', 'crypto', 'cryptoEngine'));
 
 const DEFAULT_GATEWAY_HOST = process.env.GATEWAY_HOST || '127.0.0.1';
 const DEFAULT_GATEWAY_PORT = Number(process.env.GATEWAY_PORT || 3000);
@@ -183,11 +184,49 @@ class VirtualIoTSimulator extends EventEmitter {
     this.history = [];
     this.events = [];
     this.inbox = new Map(); // deviceId -> Array<msg>
+    this.sessionStates = new Map(); // deviceId -> Map<sessionId, runtime D10 key/epoch state (in-memory only)>
+    this.cryptoEngine = options.cryptoEngine || new CryptoEngine();
+  }
+
+  _getSessionState(deviceId, sessionId) {
+    if (!this.sessionStates.has(deviceId)) {
+      this.sessionStates.set(deviceId, new Map());
+    }
+    const perDevice = this.sessionStates.get(deviceId);
+    if (!perDevice.has(sessionId)) {
+      perDevice.set(sessionId, {
+        activeKey: null,
+        keyEpoch: 1,
+        pendingRotation: null,
+        lastCommittedRotationId: null,
+        lastAbortedRotationId: null,
+        status: 'active',
+      });
+    }
+    return perDevice.get(sessionId);
+  }
+
+  getSessionState(deviceId, sessionId) {
+    const perDevice = this.sessionStates.get(deviceId);
+    const st = perDevice ? perDevice.get(sessionId) : null;
+    if (!st) return null;
+    // Never expose raw key buffers
+    return {
+      keyEpoch: st.keyEpoch,
+      status: st.status,
+      hasActiveKey: Boolean(st.activeKey),
+      hasPendingRotation: Boolean(st.pendingRotation),
+      pendingRotationId: st.pendingRotation ? st.pendingRotation.rotationId : null,
+      pendingEpoch: st.pendingRotation ? st.pendingRotation.epoch : null,
+      lastCommittedRotationId: st.lastCommittedRotationId,
+      lastAbortedRotationId: st.lastAbortedRotationId,
+    };
   }
 
   deleteDevice(deviceId) {
     this.disconnect(deviceId);
     this.inbox.delete(deviceId);
+    this.sessionStates.delete(deviceId);
     this.history = this.history.filter((h) => h.deviceId !== deviceId);
     const deleted = this.store.delete(deviceId);
     if (deleted) {
@@ -200,6 +239,7 @@ class VirtualIoTSimulator extends EventEmitter {
     const count = this.store.list().length;
     this.disconnectAll();
     this.inbox.clear();
+    this.sessionStates.clear();
     this.history = [];
     this.events = [];
     this.store.nuke();
@@ -465,6 +505,32 @@ class VirtualIoTSimulator extends EventEmitter {
           messageId: msg.message_id,
           acknowledgedBy: msg.acknowledged_by,
         });
+      } else if (msg.type === 'key_rotate_prepare') {
+        this._handleKeyRotatePrepare(deviceId, ws, msg);
+      } else if (msg.type === 'key_rotate_commit') {
+        this._handleKeyRotateCommit(deviceId, ws, msg);
+      } else if (msg.type === 'key_rotate_abort') {
+        this._handleKeyRotateAbort(deviceId, msg);
+      } else if (msg.type === 'session_sync') {
+        this._handleSessionSync(deviceId, msg);
+      } else if (msg.type === 'reauthentication_required') {
+        const sid = msg.session_id || msg.sessionId;
+        if (sid) {
+          const st = this._getSessionState(deviceId, sid);
+          st.pendingRotation = null;
+          st.status = 'terminated';
+        }
+        this._logEvent('REAUTHENTICATION_REQUIRED', deviceId, {
+          sessionId: sid || null,
+          reason: msg.reason || 'unknown',
+        });
+      } else if (msg.type === 'error') {
+        this._logEvent('GATEWAY_ERROR', deviceId, {
+          sessionId: msg.session_id || null,
+          messageId: msg.message_id || null,
+          reason: msg.reason || null,
+          error: msg.error || null,
+        });
       }
     });
 
@@ -476,6 +542,194 @@ class VirtualIoTSimulator extends EventEmitter {
     this.sockets.set(deviceId, ws);
     this._logEvent('WS_CONNECTED', deviceId);
     return true;
+  }
+
+  _handleKeyRotatePrepare(deviceId, ws, msg) {
+    const sessionId = msg.session_id || msg.sessionId;
+    const rotationId = msg.rotation_id;
+    const targetEpoch = Number(msg.epoch);
+    const sendAck = (status, error = null) => {
+      const ack = {
+        type: 'key_rotate_prepare_ack',
+        session_id: sessionId,
+        rotation_id: rotationId,
+        epoch: targetEpoch,
+        status,
+      };
+      if (error) ack.error = error;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(ack));
+      }
+    };
+
+    if (!sessionId || !rotationId || !Number.isInteger(targetEpoch) || targetEpoch < 1) {
+      this._logEvent('KEY_ROTATE_PREPARE_REJECTED', deviceId, {
+        sessionId: sessionId || null,
+        rotationId: rotationId || null,
+        epoch: targetEpoch,
+        reason: 'invalid_prepare_payload',
+      });
+      sendAck('error', 'invalid_prepare_payload');
+      return;
+    }
+
+    const st = this._getSessionState(deviceId, sessionId);
+    // Idempotent duplicate prepare for already-staged same rotation
+    if (st.pendingRotation && st.pendingRotation.rotationId === rotationId && st.pendingRotation.epoch === targetEpoch) {
+      sendAck('ok');
+      return;
+    }
+
+    try {
+      const dev = this.store.get(deviceId);
+      let stagedKey;
+      if (msg.encrypted_key && typeof msg.encrypted_key === 'object') {
+        stagedKey = this.cryptoEngine.hybridDecrypt(msg.encrypted_key, dev ? dev.publicKey : null);
+      } else if (typeof msg.encrypted_key === 'string' && msg.encrypted_key.length > 0) {
+        stagedKey = Buffer.from(msg.encrypted_key, 'base64');
+      } else {
+        throw new Error('missing_encrypted_key');
+      }
+      if (!Buffer.isBuffer(stagedKey) || stagedKey.length !== 32) {
+        throw new Error('invalid_key_length');
+      }
+
+      // Stage pending key WITHOUT replacing activeKey or committed keyEpoch
+      st.pendingRotation = {
+        rotationId,
+        epoch: targetEpoch,
+        key: stagedKey,
+        stagedAt: Date.now(),
+      };
+      st.status = 'ROTATING';
+      this._logEvent('KEY_ROTATE_PREPARED', deviceId, {
+        sessionId,
+        rotationId,
+        targetEpoch,
+        committedEpoch: st.keyEpoch,
+      });
+      sendAck('ok');
+    } catch (err) {
+      this._logEvent('KEY_ROTATE_PREPARE_FAILED', deviceId, {
+        sessionId,
+        rotationId,
+        targetEpoch,
+        reason: err.message,
+      });
+      sendAck('error', err.message);
+    }
+  }
+
+  _handleKeyRotateCommit(deviceId, ws, msg) {
+    const sessionId = msg.session_id || msg.sessionId;
+    const rotationId = msg.rotation_id;
+    const epoch = Number(msg.epoch);
+    const sendAck = (status, error = null) => {
+      const ack = {
+        type: 'key_rotate_commit_ack',
+        session_id: sessionId,
+        rotation_id: rotationId,
+        epoch,
+        status,
+      };
+      if (error) ack.error = error;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(ack));
+      }
+    };
+
+    if (!sessionId || !rotationId || !Number.isInteger(epoch) || epoch < 1) {
+      sendAck('error', 'invalid_commit_payload');
+      return;
+    }
+
+    const st = this._getSessionState(deviceId, sessionId);
+    // Idempotent duplicate commit for already-activated rotation
+    if (st.lastCommittedRotationId === rotationId && st.keyEpoch === epoch) {
+      st.status = 'active';
+      sendAck('ok');
+      return;
+    }
+
+    if (
+      !st.pendingRotation ||
+      st.pendingRotation.rotationId !== rotationId ||
+      st.pendingRotation.epoch !== epoch
+    ) {
+      this._logEvent('KEY_ROTATE_COMMIT_FAILED', deviceId, {
+        sessionId,
+        rotationId,
+        epoch,
+        reason: 'missing_matching_pending_key',
+      });
+      sendAck('error', 'missing_matching_pending_key');
+      return;
+    }
+
+    st.activeKey = st.pendingRotation.key;
+    st.keyEpoch = epoch;
+    st.lastCommittedRotationId = rotationId;
+    st.pendingRotation = null;
+    st.status = 'active';
+    this._logEvent('KEY_ROTATE_COMMITTED', deviceId, {
+      sessionId,
+      rotationId,
+      keyEpoch: st.keyEpoch,
+    });
+    sendAck('ok');
+  }
+
+  _handleKeyRotateAbort(deviceId, msg) {
+    const sessionId = msg.session_id || msg.sessionId;
+    const rotationId = msg.rotation_id;
+    if (!sessionId || !rotationId) return;
+
+    const st = this._getSessionState(deviceId, sessionId);
+    // Duplicate/delayed abort safe handling
+    if (st.lastAbortedRotationId === rotationId) {
+      return;
+    }
+    if (st.pendingRotation && st.pendingRotation.rotationId === rotationId) {
+      st.pendingRotation = null;
+    }
+    st.lastAbortedRotationId = rotationId;
+    st.status = 'active';
+    this._logEvent('KEY_ROTATE_ABORTED', deviceId, {
+      sessionId,
+      rotationId,
+      committedEpoch: st.keyEpoch,
+      reason: msg.reason || null,
+    });
+  }
+
+  _handleSessionSync(deviceId, msg) {
+    const sessionId = msg.session_id || msg.sessionId;
+    if (!sessionId) return;
+    const st = this._getSessionState(deviceId, sessionId);
+
+    if (Number.isInteger(Number(msg.committed_epoch)) && Number(msg.committed_epoch) >= 1) {
+      st.keyEpoch = Number(msg.committed_epoch);
+    }
+    if (msg.status) {
+      st.status = msg.status;
+    }
+    if (
+      msg.last_aborted_rotation_id &&
+      st.pendingRotation &&
+      st.pendingRotation.rotationId === msg.last_aborted_rotation_id
+    ) {
+      st.pendingRotation = null;
+      st.lastAbortedRotationId = msg.last_aborted_rotation_id;
+    } else if (msg.pending_rotation_id === null && st.pendingRotation) {
+      st.pendingRotation = null;
+    }
+
+    this._logEvent('SESSION_SYNC_RECONCILED', deviceId, {
+      sessionId,
+      committedEpoch: st.keyEpoch,
+      status: st.status,
+      hasPending: Boolean(st.pendingRotation),
+    });
   }
 
   sendMessage(sourceDevice, destinationDevice, text, { sessionId = null } = {}) {

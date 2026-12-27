@@ -25,6 +25,7 @@ const DEFAULTS = {
     timeout_ms: 1000,
     fallback_score: 0.02,
     degradation_threshold: 3,
+    failure_policy: 'fail_open_flagged',
     shutdown_on_failure: false,
     failure_threshold_seconds: 600,
   },

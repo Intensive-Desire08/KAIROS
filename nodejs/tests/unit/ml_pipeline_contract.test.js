@@ -75,6 +75,20 @@ describe('ML Client, FeatureExtractor & Pipeline Contract', () => {
         mlClient,
       });
 
+      // Packet 1 enters warmup; packet 2 exercises full ML payload contract.
+      const warmupResult = await pipeline.processTraffic({
+        sessionId: 'KRS-CONTRACT',
+        source: 'SENSOR_001',
+        target: 'SENSOR_002',
+        sourceIP: '127.0.0.1',
+        byteLength: 128,
+        direction: 'inbound',
+        protocol: 'websocket',
+        timestamp: 1000,
+      });
+      expect(warmupResult.warmup).toBe(true);
+      expect(warmupResult.allowed).toBe(true);
+
       const result = await pipeline.processTraffic({
         sessionId: 'KRS-CONTRACT',
         source: 'SENSOR_001',
@@ -83,6 +97,7 @@ describe('ML Client, FeatureExtractor & Pipeline Contract', () => {
         byteLength: 128,
         direction: 'inbound',
         protocol: 'websocket',
+        timestamp: 2000,
       });
 
       expect(result.allowed).toBe(true);

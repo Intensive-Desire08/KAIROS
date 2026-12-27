@@ -80,6 +80,14 @@ class GatewayWebSocketServer {
             direction: 'incoming',
             deviceId,
           });
+          if (
+            deviceId !== DASHBOARD_ID &&
+            this.pipeline &&
+            this.pipeline.actionExecutor &&
+            typeof this.pipeline.actionExecutor.reconcileDeviceOnReconnect === 'function'
+          ) {
+            Promise.resolve(this.pipeline.actionExecutor.reconcileDeviceOnReconnect(deviceId)).catch(() => {});
+          }
         }
       }
 
@@ -198,6 +206,56 @@ class GatewayWebSocketServer {
       }
       this._registerSocket(deviceId, ws);
       ws.send(JSON.stringify({ type: 'registered', deviceId }));
+      if (
+        deviceId !== MONITOR_ID &&
+        deviceId !== DASHBOARD_ID &&
+        this.pipeline &&
+        this.pipeline.actionExecutor &&
+        typeof this.pipeline.actionExecutor.reconcileDeviceOnReconnect === 'function'
+      ) {
+        Promise.resolve(this.pipeline.actionExecutor.reconcileDeviceOnReconnect(deviceId)).catch(() => {});
+      }
+      return;
+    }
+
+    // D10 rotation control messages — always permitted even while session.status === 'ROTATING'
+    // Participant identity is ALWAYS derived from the authenticated WebSocket (ws.deviceId), never msg body.
+    if (msg.type === 'key_rotate_prepare_ack' || msg.type === 'key_rotate_commit_ack') {
+      const executor = this.pipeline && this.pipeline.actionExecutor;
+      if (!ws.deviceId) {
+        ws.send(JSON.stringify({ type: 'error', reason: 'unauthenticated_socket', error: 'Socket has no authenticated deviceId' }));
+        return;
+      }
+      if (!executor) {
+        ws.send(JSON.stringify({ type: 'error', reason: 'rotation_handler_unavailable', error: 'ActionExecutor not configured' }));
+        return;
+      }
+      const res = msg.type === 'key_rotate_prepare_ack'
+        ? executor.handlePrepareAck(ws.deviceId, msg)
+        : executor.handleCommitAck(ws.deviceId, msg);
+      if (!res.accepted) {
+        ws.send(JSON.stringify({
+          type: 'error',
+          reason: res.reason,
+          session_id: msg.session_id || msg.sessionId || null,
+          rotation_id: msg.rotation_id || null,
+          error: `Rotation ACK rejected: ${res.reason}`,
+        }));
+      }
+      return;
+    }
+
+    if (msg.type === 'session_sync' && (msg.session_id || msg.sessionId)) {
+      const executor = this.pipeline && this.pipeline.actionExecutor;
+      if (!ws.deviceId || !executor) {
+        ws.send(JSON.stringify({ type: 'error', reason: 'unauthenticated_or_unavailable', error: 'Cannot sync session' }));
+        return;
+      }
+      const sessionId = msg.session_id || msg.sessionId;
+      const res = await executor.handleSessionSync(sessionId, ws.deviceId);
+      if (!res.ok) {
+        ws.send(JSON.stringify({ type: 'error', reason: res.reason, session_id: sessionId, error: `Session sync rejected: ${res.reason}` }));
+      }
       return;
     }
 
@@ -312,6 +370,27 @@ class GatewayWebSocketServer {
             details: { target, reason: 'target_not_session_participant' },
           });
           ws.send(JSON.stringify({ type: 'error', message_id: messageId, reason: 'target_not_session_participant', error: 'Recipient is not a participant in this session' }));
+          return;
+        }
+        // D10 traffic barrier: reject application messages while session is ROTATING (explicit outcome, never silent drop)
+        if (activeSession.status === 'ROTATING') {
+          this._emit({
+            level: 'INFO',
+            category: 'SECURITY',
+            event: 'MESSAGE_REJECTED',
+            direction: 'outgoing',
+            deviceId: source,
+            sessionId,
+            messageId,
+            details: { target, reason: 'session_rotating' },
+          });
+          ws.send(JSON.stringify({
+            type: 'error',
+            message_id: messageId,
+            session_id: sessionId,
+            reason: 'session_rotating',
+            error: 'Session is currently rotating keys; retry after rotation completes',
+          }));
           return;
         }
       }

@@ -344,9 +344,9 @@ void WebServer::handleStatus(const httplib::Request& req, httplib::Response& res
 }
 
 void WebServer::handleHealth(const httplib::Request& req, httplib::Response& res) {
-    logRequest("GET", req.path, 200);
-    
     bool healthy = running && entropyCollector.isInitialized();
+    int statusCode = healthy ? 200 : 503;
+    logRequest("GET", req.path, statusCode);
     
     nlohmann::json response;
     response["status"] = healthy ? "healthy" : "unhealthy";
@@ -354,6 +354,7 @@ void WebServer::handleHealth(const httplib::Request& req, httplib::Response& res
         std::chrono::system_clock::now().time_since_epoch()
     ).count();
     
+    res.status = statusCode;
     res.set_content(response.dump(2), "application/json");
 }
 

@@ -36,6 +36,10 @@ class SessionManager {
       sourcePublicKey,
       targetPublicKey,
       sessionKey,
+      previousKey: null,
+      keyEpoch: 1,
+      pendingRotation: null,
+      lastAbortedRotationId: null,
       rotationCount: 0,
       createdAt: now,
       lastActivity: now,
@@ -159,7 +163,37 @@ class SessionManager {
     return true;
   }
 
+  isRotating(sessionId) {
+    const session = this.getSession(sessionId);
+    return Boolean(session && session.status === 'ROTATING');
+  }
+
+  setStatus(sessionId, status) {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return false;
+    }
+    session.status = status;
+    session.lastActivity = Date.now();
+    return true;
+  }
+
+  _cancelPendingRotation(session, reason = 'session_terminated') {
+    if (session && session.pendingRotation && typeof session.pendingRotation.cancel === 'function') {
+      const cancel = session.pendingRotation.cancel;
+      session.pendingRotation.cancel = null;
+      cancel(reason);
+    }
+    if (session) {
+      session.pendingRotation = null;
+    }
+  }
+
   terminateSession(sessionId) {
+    const session = this.sessions.get(sessionId);
+    if (session) {
+      this._cancelPendingRotation(session, 'session_terminated');
+    }
     return this.sessions.delete(sessionId);
   }
 
@@ -167,6 +201,7 @@ class SessionManager {
     let removed = 0;
     for (const [id, session] of this.sessions.entries()) {
       if (session.sourceIP === ip || session.targetIP === ip) {
+        this._cancelPendingRotation(session, 'session_terminated_ip_block');
         this.sessions.delete(id);
         removed += 1;
       }
@@ -178,6 +213,7 @@ class SessionManager {
     let removed = 0;
     for (const [id, session] of this.sessions.entries()) {
       if (session.sourceDevice === deviceId || session.targetDevice === deviceId) {
+        this._cancelPendingRotation(session, 'session_terminated_device_revoked');
         this.sessions.delete(id);
         removed += 1;
       }
@@ -189,6 +225,7 @@ class SessionManager {
     let removed = 0;
     for (const [id, session] of this.sessions.entries()) {
       if (now >= session.expiresAt) {
+        this._cancelPendingRotation(session, 'session_expired');
         this.sessions.delete(id);
         removed += 1;
       }
@@ -232,11 +269,13 @@ class SessionManager {
       sourceIP: s.sourceIP,
       targetIP: s.targetIP,
       rotationCount: s.rotationCount,
+      keyEpoch: s.keyEpoch,
       createdAt: new Date(s.createdAt).toISOString(),
       lastActivity: new Date(s.lastActivity).toISOString(),
       expiresAt: new Date(s.expiresAt).toISOString(),
       lifetimeSeconds: s.lifetimeSeconds,
       status: s.status,
+      rotating: s.status === 'ROTATING',
     }));
   }
 
