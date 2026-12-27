@@ -106,8 +106,41 @@ def generate_synthetic_attacks(n_samples: int = 3000, seed: int = RNG_SEED + 1) 
     return df
 
 
+def normalize_cic_label(raw_label: str) -> Optional[str]:
+    """Map raw CIC-IDS2017 label strings into KAIROS XGB_CLASSES (or None if unmapped)."""
+    value = str(raw_label).strip().upper()
+    if not value:
+        return None
+    if "BENIGN" in value:
+        return "BENIGN"
+    if "DOS" in value or "DDOS" in value:
+        return "DOS"
+    if "PATATOR" in value or "BRUTE" in value:
+        return "BRUTE_FORCE"
+    if "PORTSCAN" in value or "PORT SCAN" in value or "PORT_SCAN" in value:
+        return "PORT_SCAN"
+    return None
+
+
+def generate_synthetic_labeled_dataset(
+    n_benign: int = 40_000,
+    n_attacks: int = 12_000,
+    seed: int = RNG_SEED,
+) -> pd.DataFrame:
+    """
+    Generate a labeled synthetic dataset (BENIGN, DOS, BRUTE_FORCE, PORT_SCAN)
+    with FEATURE_ORDER columns + `true_label` for supervised XGBoost dev/CI
+    training and hybrid evaluation when labeled CIC-IDS2017 is unavailable.
+    """
+    benign = generate_synthetic_benign(n_benign, seed=seed)
+    benign["true_label"] = "BENIGN"
+    attacks = generate_synthetic_attacks(n_attacks, seed=seed + 100)
+    combined = pd.concat([benign, attacks], ignore_index=True)
+    return combined.sample(frac=1.0, random_state=seed).reset_index(drop=True)
+
+
 def train_val_split(df: pd.DataFrame, val_fraction: float = 0.20, seed: int = RNG_SEED):
     """80/20 split per Section 4.3."""
     shuffled = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)
     split_idx = int(len(shuffled) * (1 - val_fraction))
-    return shuffled.iloc[:split_idx], shuffled.iloc[split_idx:]
+    return shuffled.iloc[:split_idx].reset_index(drop=True), shuffled.iloc[split_idx:].reset_index(drop=True)

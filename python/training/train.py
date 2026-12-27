@@ -1,33 +1,57 @@
 """
 Model training script for the KAIROS ML Threat Detection Service.
-See Technical Specification — Module 3, Section 4.2, 4.3, 4.8, 15.8.
+Trains and evaluates BOTH Isolation Forest (unsupervised, benign-only) and
+XGBoost (supervised hybrid classifier) on the expanded 12-feature schema,
+including an 8-vs-12 feature ablation check on identical held-out splits and
+a two-tier evaluation report.
+
+See Technical Specification — Module 3, Section 4.1, 4.2, 4.3, 4.4, 4.7, 4.8.
 
 Usage:
     python training/train.py                          # synthetic data (dev)
-    python training/train.py --data ./data/benign.csv # real CIC-IDS2017-derived CSV
+    python training/train.py --data ./data/benign.csv # real CIC-IDS2017 CSV
+    python training/train.py --no-xgboost             # IF-only escape hatch
 """
+
+from __future__ import annotations
 
 import argparse
 import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Dict, Optional, Sequence, Tuple
 
 import joblib
+import numpy as np
+import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow `import ml_service`
 
-from ml_service.constants import FEATURE_ORDER  # noqa: E402
+from ml_service.constants import (  # noqa: E402
+    FEATURE_ORDER,
+    FEATURE_SCHEMA_VERSION,
+    LEGACY_FEATURE_ORDER,
+    MODEL_VERSION,
+    XGB_CLASSES,
+)
+from ml_service.model import load_calibration  # noqa: E402
 from training.data_loader import (  # noqa: E402
     generate_synthetic_attacks,
     generate_synthetic_benign,
     load_csv,
     train_val_split,
 )
-from training.evaluate import full_evaluation_report  # noqa: E402
-from training.preprocess import preprocess_pipeline  # noqa: E402
+from training.evaluate import (  # noqa: E402
+    build_two_tier_report,
+    evaluate_hybrid,
+    evaluate_isolation_forest,
+    evaluate_xgboost,
+    full_evaluation_report,
+)
+from training.preprocess import preprocess_labeled_pipeline, preprocess_pipeline  # noqa: E402
 
 MODEL_PARAMS = {
     "n_estimators": 100,
@@ -39,125 +63,354 @@ MODEL_PARAMS = {
     "warm_start": False,
 }
 
+XGB_PARAMS = {
+    "n_estimators": 100,
+    "max_depth": 6,
+    "learning_rate": 0.1,
+    "objective": "multi:softprob",
+    "num_class": len(XGB_CLASSES),
+    "eval_metric": "mlogloss",
+    "random_state": 42,
+    "n_jobs": -1,
+}
+
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
 
 
-def train_model(train_df, params: dict = MODEL_PARAMS):
+def train_model(
+    train_df: pd.DataFrame,
+    params: dict = MODEL_PARAMS,
+    feature_order: Sequence[str] = FEATURE_ORDER,
+):
     """Fit StandardScaler + IsolationForest on benign-only training data (Section 4.2)."""
     scaler = StandardScaler()
-    X_train = scaler.fit_transform(train_df[FEATURE_ORDER].values)
+    X_train = scaler.fit_transform(train_df[list(feature_order)].values)
 
     model = IsolationForest(**params)
     model.fit(X_train)
     return model, scaler
 
 
-def compute_score_calibration(model, scaler, benign_df) -> dict:
+def train_xgboost(
+    train_labeled_df: pd.DataFrame,
+    scaler: StandardScaler,
+    params: dict = XGB_PARAMS,
+    classes: Sequence[str] = XGB_CLASSES,
+    feature_order: Sequence[str] = FEATURE_ORDER,
+):
+    """
+    Fit supervised XGBoost classifier on labeled training data using the
+    benign-fitted StandardScaler (zero test leakage: called strictly after splitting).
+    """
+    from xgboost import XGBClassifier
+
+    label_to_idx = {c: i for i, c in enumerate(classes)}
+    X_train = scaler.transform(train_labeled_df[list(feature_order)].values)
+    y_train = np.array([label_to_idx[lbl] for lbl in train_labeled_df["true_label"].values])
+
+    xgb_model = XGBClassifier(**params)
+    xgb_model.fit(X_train, y_train)
+    return xgb_model
+
+
+def compute_score_calibration(
+    model,
+    scaler,
+    benign_df: pd.DataFrame,
+    feature_order: Sequence[str] = FEATURE_ORDER,
+) -> dict:
     """
     Compute score calibration reference points from benign training data.
     See ml_service/model.py: score_to_threat_score() for how these are used.
     """
-    import numpy as np
-
-    X = scaler.transform(benign_df[FEATURE_ORDER].values)
+    X = scaler.transform(benign_df[list(feature_order)].values)
     raw_scores = model.score_samples(X)
     return {
         "score_median": float(np.median(raw_scores)),
         # Use a more extreme percentile than the raw contamination rate
         # as the calibration floor. This widens the normal->anomalous
         # spread so held-out (out-of-sample) benign traffic doesn't drift
-        # past the mid-range threat_score thresholds as easily — in-sample
-        # percentiles alone tend to underestimate out-of-sample variance.
+        # past the mid-range threat_score thresholds as easily.
         "score_p01": float(np.percentile(raw_scores, 0.05)),
     }
 
 
-def save_model(model, scaler, metadata: dict, models_dir: Path = MODELS_DIR) -> None:
-    """Persist model, scaler, and metadata.json (Section 4.8 / 9.2)."""
+def save_model(
+    model,
+    scaler,
+    metadata: dict,
+    models_dir: Path = MODELS_DIR,
+    xgb_model=None,
+) -> None:
+    """Persist Isolation Forest, scaler, optional XGBoost model, and metadata.json."""
     models_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, models_dir / "isolation_forest.pkl")
     joblib.dump(scaler, models_dir / "scaler.pkl")
+    if xgb_model is not None:
+        joblib.dump(xgb_model, models_dir / "xgboost_model.pkl")
     with open(models_dir / "metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
-    print(f"[train] Saved model, scaler, and metadata to {models_dir}")
+    print(f"[train] Saved model artifacts and metadata to {models_dir}")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Train KAIROS Isolation Forest threat model")
-    parser.add_argument("--data", type=str, default=None, help="Path to benign traffic CSV (CIC-IDS2017-derived)")
-    parser.add_argument("--label-col", type=str, default="Label", help="Label column name if filtering raw CSV")
-    parser.add_argument("--n-synthetic", type=int, default=50_000, help="Synthetic benign sample count (dev mode)")
-    parser.add_argument("--out", type=str, default=str(MODELS_DIR), help="Output directory for model artifacts")
-    args = parser.parse_args()
+def _run_ablation_8_vs_12(
+    train_benign: pd.DataFrame,
+    val_benign: pd.DataFrame,
+    train_attacks: pd.DataFrame,
+    val_attacks: pd.DataFrame,
+    if_12_metrics: Dict,
+    xgb_12_metrics: Optional[Dict],
+    train_xgb: bool,
+) -> Dict:
+    """
+    Measure 8-feature baseline vs 12-feature expanded schema on the EXACT same
+    train/validation splits (Section 4.1 & 4.4).
+    """
+    if_8, scaler_8 = train_model(train_benign, MODEL_PARAMS, feature_order=LEGACY_FEATURE_ORDER)
+    cal_8 = compute_score_calibration(if_8, scaler_8, train_benign, feature_order=LEGACY_FEATURE_ORDER)
+    load_calibration({"score_calibration": cal_8})
+    if_8_metrics = evaluate_isolation_forest(
+        if_8, scaler_8, val_benign, val_attacks, feature_order=LEGACY_FEATURE_ORDER, include_latency=False
+    )
 
-    if args.data:
-        print(f"[train] Loading dataset from {args.data}")
-        raw_df = load_csv(args.data) if _has_only_feature_cols(args.data) else _load_raw(args.data)
-        df = preprocess_pipeline(raw_df, label_col=args.label_col)
-        dataset_name = Path(args.data).stem
+    summary: Dict = {
+        "isolation_forest_8f": {
+            "feature_count": len(LEGACY_FEATURE_ORDER),
+            "false_positive_rate": if_8_metrics["false_positive_rate"],
+            "detection_rate": if_8_metrics["detection_rate"],
+            "roc_auc": if_8_metrics["roc_auc"],
+            "pr_auc": if_8_metrics["pr_auc"],
+        },
+        "isolation_forest_12f": {
+            "feature_count": len(FEATURE_ORDER),
+            "false_positive_rate": if_12_metrics["false_positive_rate"],
+            "detection_rate": if_12_metrics["detection_rate"],
+            "roc_auc": if_12_metrics["roc_auc"],
+            "pr_auc": if_12_metrics["pr_auc"],
+        },
+        "delta_if_12f_minus_8f": {
+            "false_positive_rate": round(
+                if_12_metrics["false_positive_rate"] - if_8_metrics["false_positive_rate"], 4
+            ),
+            "detection_rate": round(if_12_metrics["detection_rate"] - if_8_metrics["detection_rate"], 4),
+            "roc_auc": round(if_12_metrics["roc_auc"] - if_8_metrics["roc_auc"], 4),
+            "pr_auc": round(if_12_metrics["pr_auc"] - if_8_metrics["pr_auc"], 4),
+        },
+    }
+
+    if train_xgb and xgb_12_metrics is not None:
+        train_labeled = pd.concat(
+            [train_benign.assign(true_label="BENIGN"), train_attacks], ignore_index=True
+        )
+        val_labeled = pd.concat(
+            [val_benign.assign(true_label="BENIGN"), val_attacks], ignore_index=True
+        )
+        xgb_8 = train_xgboost(
+            train_labeled, scaler_8, XGB_PARAMS, classes=XGB_CLASSES, feature_order=LEGACY_FEATURE_ORDER
+        )
+        xgb_8_metrics = evaluate_xgboost(
+            xgb_8, scaler_8, val_labeled, classes=XGB_CLASSES, feature_order=LEGACY_FEATURE_ORDER, include_latency=False
+        )
+        summary["xgboost_8f"] = {
+            "feature_count": len(LEGACY_FEATURE_ORDER),
+            "accuracy": xgb_8_metrics["accuracy"],
+            "macro_f1": xgb_8_metrics["macro_f1"],
+            "false_positive_rate": xgb_8_metrics["false_positive_rate"],
+            "attack_detection_rate": xgb_8_metrics["attack_detection_rate"],
+        }
+        summary["xgboost_12f"] = {
+            "feature_count": len(FEATURE_ORDER),
+            "accuracy": xgb_12_metrics["accuracy"],
+            "macro_f1": xgb_12_metrics["macro_f1"],
+            "false_positive_rate": xgb_12_metrics["false_positive_rate"],
+            "attack_detection_rate": xgb_12_metrics["attack_detection_rate"],
+        }
+        summary["delta_xgb_12f_minus_8f"] = {
+            "accuracy": round(xgb_12_metrics["accuracy"] - xgb_8_metrics["accuracy"], 4),
+            "macro_f1": round(xgb_12_metrics["macro_f1"] - xgb_8_metrics["macro_f1"], 4),
+            "false_positive_rate": round(
+                xgb_12_metrics["false_positive_rate"] - xgb_8_metrics["false_positive_rate"], 4
+            ),
+            "attack_detection_rate": round(
+                xgb_12_metrics["attack_detection_rate"] - xgb_8_metrics["attack_detection_rate"], 4
+            ),
+        }
+
+    return summary
+
+
+def run_training(
+    data_path: Optional[str] = None,
+    label_col: str = "Label",
+    n_synthetic: int = 50_000,
+    n_attacks: int = 12_000,
+    out_dir: Path = MODELS_DIR,
+    include_xgboost: bool = True,
+    run_ablation: bool = True,
+) -> Tuple[dict, dict]:
+    """
+    Full V1 training & evaluation pipeline shared by CLI and ml_menu.py.
+    Splits train/val BEFORE fitting scaler or models (strict featurization ordering).
+    """
+    labeled_source = False
+    if data_path:
+        print(f"[train] Loading dataset from {data_path}")
+        raw_df = load_csv(data_path) if _has_only_feature_cols(data_path) else _load_raw(data_path)
+        if label_col in raw_df.columns:
+            labeled_df = preprocess_labeled_pipeline(raw_df, label_col=label_col)
+            benign_df = labeled_df[labeled_df["true_label"] == "BENIGN"][FEATURE_ORDER].reset_index(drop=True)
+            attacks_df = labeled_df[labeled_df["true_label"] != "BENIGN"].reset_index(drop=True)
+            labeled_source = len(attacks_df) > 0
+        else:
+            benign_df = preprocess_pipeline(raw_df, label_col=label_col)
+            attacks_df = generate_synthetic_attacks(n_attacks)
+        dataset_name = Path(data_path).stem
     else:
-        print(f"[train] No --data provided; generating {args.n_synthetic} synthetic benign samples (dev mode)")
-        df = generate_synthetic_benign(args.n_synthetic)
-        dataset_name = "synthetic-benign-dev"
+        print(f"[train] No --data provided; generating {n_synthetic} synthetic benign + {n_attacks} attack samples (dev mode)")
+        benign_df = generate_synthetic_benign(n_synthetic)
+        attacks_df = generate_synthetic_attacks(n_attacks)
+        dataset_name = "synthetic-dev-v2"
 
-    train_df, val_df = train_val_split(df, val_fraction=0.20)
-    print(f"[train] Train size: {len(train_df)}, Validation size: {len(val_df)}")
+    # Strict ordering: split benign and attack sets BEFORE fitting scaler or models.
+    train_benign, val_benign = train_val_split(benign_df, val_fraction=0.20)
+    train_attacks, val_attacks = train_val_split(attacks_df, val_fraction=0.20)
+    print(
+        f"[train] Benign train/val: {len(train_benign)}/{len(val_benign)} | "
+        f"Attack train/val: {len(train_attacks)}/{len(val_attacks)}"
+    )
 
-    model, scaler = train_model(train_df)
-    print("[train] Isolation Forest trained.")
-
-    score_calibration = compute_score_calibration(model, scaler, train_df)
-    print(f"[train] Score calibration: {score_calibration}")
-
-    # Apply calibration in-process so the evaluation below reflects the
-    # same threat_score conversion the live service will use.
-    from ml_service.model import load_calibration
-
+    model, scaler = train_model(train_benign, MODEL_PARAMS, feature_order=FEATURE_ORDER)
+    score_calibration = compute_score_calibration(model, scaler, train_benign, feature_order=FEATURE_ORDER)
     load_calibration({"score_calibration": score_calibration})
+    print("[train] Isolation Forest (12 features) trained.")
 
-    # Validate against held-out benign + synthetic attacks (Section 4.3, 12.4)
-    attack_df = generate_synthetic_attacks(3000)
-    report = full_evaluation_report(model, scaler, val_df, attack_df)
-    print("[train] Evaluation report:")
-    print(json.dumps(report, indent=2))
+    if_metrics = evaluate_isolation_forest(model, scaler, val_benign, val_attacks, feature_order=FEATURE_ORDER)
+    legacy_report = full_evaluation_report(model, scaler, val_benign, val_attacks, feature_order=FEATURE_ORDER)
 
-    if not report["passes_fpr_target"]:
-        print(
-            f"[train] WARNING: false_positive_rate={report['false_positive_rate']:.4f} "
-            "exceeds the 5% target (Section 4.3). Consider tuning `contamination` "
-            "or reviewing training data quality before deploying this model."
+    xgb_model = None
+    xgb_metrics = None
+    hybrid_metrics = None
+    if include_xgboost:
+        train_labeled = pd.concat(
+            [train_benign.assign(true_label="BENIGN"), train_attacks], ignore_index=True
+        ).sample(frac=1.0, random_state=42).reset_index(drop=True)
+        val_labeled = pd.concat(
+            [val_benign.assign(true_label="BENIGN"), val_attacks], ignore_index=True
+        ).sample(frac=1.0, random_state=42).reset_index(drop=True)
+
+        xgb_model = train_xgboost(
+            train_labeled, scaler, XGB_PARAMS, classes=XGB_CLASSES, feature_order=FEATURE_ORDER
+        )
+        print("[train] XGBoost hybrid classifier (12 features) trained.")
+        xgb_metrics = evaluate_xgboost(
+            xgb_model, scaler, val_labeled, classes=XGB_CLASSES, feature_order=FEATURE_ORDER
+        )
+        hybrid_metrics = evaluate_hybrid(
+            model, xgb_model, scaler, val_benign, val_attacks, classes=XGB_CLASSES, feature_order=FEATURE_ORDER
         )
 
-    metadata = {
-        "version": "1.0.0",
+    ablation_summary = None
+    if run_ablation:
+        print("[train] Running 8-feature vs 12-feature ablation benchmark...")
+        ablation_summary = _run_ablation_8_vs_12(
+            train_benign, val_benign, train_attacks, val_attacks, if_metrics, xgb_metrics, include_xgboost
+        )
+        # Restore 12-feature calibration after ablation helper temporarily loaded 8f calibration
+        load_calibration({"score_calibration": score_calibration})
+
+    # Persist artifacts first so two-tier report records exact on-disk artifact sizes.
+    prelim_metadata = {
+        "version": MODEL_VERSION,
+        "feature_schema_version": FEATURE_SCHEMA_VERSION,
         "trained_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "dataset": dataset_name,
+        "real_labeled_attacks": labeled_source,
         "features": FEATURE_ORDER,
+        "architecture": {
+            "mode": "centralized_v1",
+            "federated_learning": "v3_future_possibility",
+        },
         "parameters": MODEL_PARAMS,
+        "models": {
+            "isolation_forest": {
+                "file": "isolation_forest.pkl",
+                "parameters": MODEL_PARAMS,
+                "metrics": if_metrics,
+            },
+            "xgboost": {
+                "file": "xgboost_model.pkl" if xgb_model is not None else None,
+                "trained": xgb_model is not None,
+                "classes": list(XGB_CLASSES),
+                "parameters": XGB_PARAMS if xgb_model is not None else None,
+                "metrics": xgb_metrics,
+            },
+        },
         "validation": {
-            "false_positive_rate": report["false_positive_rate"],
+            "false_positive_rate": legacy_report["false_positive_rate"],
+            "detection_rate": legacy_report["detection_rate"],
             "test_size": 0.20,
         },
         "score_calibration": score_calibration,
         "training_data": {
-            "samples": len(train_df),
+            "benign_samples": len(train_benign),
+            "attack_samples": len(train_attacks) if xgb_model is not None else 0,
+            "samples": len(train_benign),
             "features": len(FEATURE_ORDER),
         },
     }
+    save_model(model, scaler, prelim_metadata, models_dir=out_dir, xgb_model=xgb_model)
 
-    save_model(model, scaler, metadata, models_dir=Path(args.out))
+    two_tier_report = build_two_tier_report(
+        if_metrics=if_metrics,
+        xgb_metrics=xgb_metrics,
+        hybrid_metrics=hybrid_metrics,
+        ablation_summary=ablation_summary,
+        models_dir=out_dir,
+        dataset_name=dataset_name,
+    )
+    prelim_metadata["two_tier_evaluation"] = two_tier_report
+    with open(out_dir / "metadata.json", "w", encoding="utf-8") as f:
+        json.dump(prelim_metadata, f, indent=2)
+
+    if not legacy_report["passes_fpr_target"]:
+        print(
+            f"[train] WARNING: false_positive_rate={legacy_report['false_positive_rate']:.4f} "
+            "exceeds the 5% target (Section 4.3)."
+        )
+
+    return prelim_metadata, two_tier_report
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train KAIROS Isolation Forest + XGBoost threat models")
+    parser.add_argument("--data", type=str, default=None, help="Path to CIC-IDS2017-derived CSV")
+    parser.add_argument("--label-col", type=str, default="Label", help="Label column name if filtering raw CSV")
+    parser.add_argument("--n-synthetic", type=int, default=50_000, help="Synthetic benign sample count (dev mode)")
+    parser.add_argument("--n-attacks", type=int, default=12_000, help="Synthetic attack sample count (dev mode)")
+    parser.add_argument("--out", type=str, default=str(MODELS_DIR), help="Output directory for model artifacts")
+    parser.add_argument("--no-xgboost", action="store_true", help="Train Isolation Forest only")
+    parser.add_argument("--no-ablation", action="store_true", help="Skip 8-vs-12 feature ablation comparison")
+    args = parser.parse_args()
+
+    _, two_tier = run_training(
+        data_path=args.data,
+        label_col=args.label_col,
+        n_synthetic=args.n_synthetic,
+        n_attacks=args.n_attacks,
+        out_dir=Path(args.out),
+        include_xgboost=not args.no_xgboost,
+        run_ablation=not args.no_ablation,
+    )
+    print("[train] Two-tier evaluation summary:")
+    print(json.dumps(two_tier, indent=2))
 
 
 def _has_only_feature_cols(path: str) -> bool:
-    import pandas as pd
-
     header = pd.read_csv(path, nrows=0).columns.tolist()
     return set(FEATURE_ORDER).issubset(set(header)) and "Label" not in header
 
 
 def _load_raw(path: str):
-    import pandas as pd
-
     return pd.read_csv(path)
 
 

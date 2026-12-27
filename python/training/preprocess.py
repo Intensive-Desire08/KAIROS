@@ -62,3 +62,28 @@ def preprocess_pipeline(df: pd.DataFrame, label_col: str = "Label") -> pd.DataFr
     df = handle_missing_values(df)
     df = clip_to_valid_ranges(df)
     return df
+
+
+def preprocess_labeled_pipeline(df: pd.DataFrame, label_col: str = "Label") -> pd.DataFrame:
+    """
+    Preprocess a labeled traffic DataFrame for supervised XGBoost training.
+    Maps raw labels onto XGB_CLASSES via normalize_cic_label(), drops unmapped,
+    duplicate, and missing rows, and clips numeric features to valid ranges.
+    """
+    from training.data_loader import normalize_cic_label
+
+    if label_col not in df.columns:
+        raise ValueError(f"Labeled dataset is missing label column '{label_col}'")
+
+    work = df.copy()
+    work["true_label"] = work[label_col].apply(normalize_cic_label)
+    before = len(work)
+    work = work.dropna(subset=["true_label"] + FEATURE_ORDER).reset_index(drop=True)
+    removed = before - len(work)
+    if removed:
+        print(f"[preprocess] Dropped {removed} rows with missing values or unmapped labels")
+
+    work = work.drop_duplicates(subset=FEATURE_ORDER + ["true_label"]).reset_index(drop=True)
+    clipped = clip_to_valid_ranges(work[FEATURE_ORDER])
+    clipped["true_label"] = work["true_label"].values
+    return clipped
