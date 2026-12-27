@@ -157,3 +157,4 @@ python/data/cic_ids_2017/*.csv
 python/data/**/*.zip
 python/data/*.zip
 python/data/**/*.parquet
+python/reports/predictions.csv
