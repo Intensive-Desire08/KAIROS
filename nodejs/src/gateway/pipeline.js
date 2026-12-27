@@ -99,13 +99,18 @@ class GatewayPipeline {
       });
     }
 
+    const mlFeatures = {
+      ...features,
+      protocol,
+    };
+
     const threat = this.mlClient
       ? await this.mlClient.analyze({
           session_id: sessionId,
           source,
           target,
-          protocol,
-          features,
+          plaintext: '',
+          features: mlFeatures,
         })
       : { threat_score: 0.02, level: 'green', confidence: 0, attack_label: null, fallback: true };
 

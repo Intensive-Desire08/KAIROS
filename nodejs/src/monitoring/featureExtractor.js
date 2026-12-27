@@ -144,7 +144,11 @@ class FeatureExtractor {
       packet_size_entropy: shannonEntropy(state.packetSizes),
       port_spread_count: state.ports.size,
       bidirectional_byte_ratio:
-        state.bytesReceived > 0 ? Number((state.bytesSent / state.bytesReceived).toFixed(4)) : Number(state.bytesSent > 0 ? state.bytesSent : 0),
+        state.bytesReceived > 0
+          ? Number(Math.min(state.bytesSent / state.bytesReceived, 100).toFixed(4))
+          : state.bytesSent > 0
+            ? Number(Math.min(state.bytesSent, 100).toFixed(4))
+            : 1,
       packet_iat_entropy: shannonEntropy(state.interArrivalTimes),
       ...overrides,
     };

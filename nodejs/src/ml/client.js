@@ -69,7 +69,7 @@ class MLClient {
       const json = text ? JSON.parse(text) : {};
 
       if (!response.ok) {
-        throw new Error(json.detail || json.error || `ML service HTTP ${response.status}`);
+        throw new Error(json.message || json.detail || json.error || `ML service HTTP ${response.status}`);
       }
       return json;
     } finally {
