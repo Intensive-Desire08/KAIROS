@@ -329,7 +329,7 @@ Labels are only applied if `threat_score > activation_threshold` (default 0.50) 
 
 ### XGBoost / Hybrid Architecture (V1)
 
-Per the Consolidated Change & Implementation Specification, **XGBoost** is implemented and retrained alongside Isolation Forest in V1 on the expanded 12-feature vector (`python/models/xgboost_model.pkl`):
+Per the Consolidated Change & Implementation Specification, **XGBoost** is implemented and retrained alongside Isolation Forest in V1 on the expanded 12-feature vector (persisted in native cross-platform UBJSON format at `python/models/xgboost_model.ubj`):
 
 - Isolation Forest handles unsupervised anomaly detection for zero-day threats (benign-only training).
 - XGBoost provides supervised classification for known attack classes (`BENIGN`, `DOS`, `BRUTE_FORCE`, `PORT_SCAN`; `n_estimators=100, max_depth=6, learning_rate=0.1, objective='multi:softprob'`).

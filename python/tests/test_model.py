@@ -177,4 +177,52 @@ def test_model_state_rejects_mismatched_metadata_schema(tmp_path):
     state = model_module.ModelState()
     state.load(tmp_path / "isolation_forest.pkl", tmp_path / "scaler.pkl")
     assert state.model_loaded is False
+    assert state.detection_mode == "unavailable"
     assert "mismatch" in (state.load_error or "").lower()
+
+
+def test_model_state_loads_native_ubjson_xgboost_and_checks_env(tmp_path):
+    import json
+    import joblib
+    import numpy as np
+    from sklearn.ensemble import IsolationForest
+    from sklearn.preprocessing import StandardScaler
+    from xgboost import XGBClassifier
+    from ml_service.constants import FEATURE_ORDER
+
+    rng = np.random.default_rng(7)
+    X = rng.normal(size=(40, len(FEATURE_ORDER)))
+    y = rng.integers(0, 4, size=40)
+    scaler = StandardScaler().fit(X)
+    Xs = scaler.transform(X)
+    iso = IsolationForest(n_estimators=5, random_state=7).fit(Xs)
+    xgb = XGBClassifier(
+        n_estimators=5, max_depth=2, objective="multi:softprob", num_class=4, random_state=7
+    ).fit(Xs, y)
+
+    joblib.dump(iso, tmp_path / "isolation_forest.pkl")
+    joblib.dump(scaler, tmp_path / "scaler.pkl")
+    xgb.save_model(str(tmp_path / "xgboost_model.ubj"))
+    (tmp_path / "metadata.json").write_text(
+        json.dumps(
+            {
+                "features": FEATURE_ORDER,
+                "training_environment": {"scikit_learn": "0.0.0-test"},
+            }
+        )
+    )
+
+    state = model_module.ModelState()
+    state.load(tmp_path / "isolation_forest.pkl", tmp_path / "scaler.pkl")
+    assert state.model_loaded is True
+    assert state.xgb_loaded is True
+    assert state.detection_mode == "if_xgb_rules"
+    assert state.components == {
+        "isolation_forest": True,
+        "scaler": True,
+        "xgboost": True,
+        "rules": True,
+    }
+    assert any("scikit_learn" in w for w in state.environment_warnings)
+    probs = state.xgb_model.predict_proba(Xs[:2])
+    assert probs.shape == (2, 4)

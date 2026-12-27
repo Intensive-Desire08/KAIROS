@@ -8,8 +8,8 @@ This directory holds the versioned V1 12-feature artifacts (`version: "2.0.0"`,
 |---|---|
 | `isolation_forest.pkl` | Trained `sklearn.ensemble.IsolationForest` (unsupervised, benign-only) |
 | `scaler.pkl` | Fitted `sklearn.preprocessing.StandardScaler` (12 features) |
-| `xgboost_model.pkl` | Trained `xgboost.XGBClassifier` (supervised hybrid classifier: `BENIGN`, `DOS`, `BRUTE_FORCE`, `PORT_SCAN`) |
-| `metadata.json` | Model/schema version, `features` order, hyperparameters, calibration, two-tier evaluation, and 8-vs-12 feature ablation |
+| `xgboost_model.ubj` | Trained `xgboost.XGBClassifier` in native cross-platform UBJSON format (`BENIGN`, `DOS`, `BRUTE_FORCE`, `PORT_SCAN`) |
+| `metadata.json` | Model/schema version, `training_environment`, `features` order, hyperparameters, calibration, two-tier evaluation, and 8-vs-12 feature ablation |
 
 ## Schema compatibility check
 

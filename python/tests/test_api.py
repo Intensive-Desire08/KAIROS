@@ -53,6 +53,8 @@ def test_health_check_reports_model_status(client):
     assert "model_loaded" in body
     assert body["feature_count"] == 12
     assert "xgboost_loaded" in body
+    assert "detection_mode" in body
+    assert "components" in body
     assert "feature_schema_version" in body
 
 
