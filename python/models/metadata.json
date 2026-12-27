@@ -1,7 +1,9 @@
 {
-  "version": "1.0.0",
-  "trained_at": "2026-12-06T13:07:10Z",
-  "dataset": "synthetic-benign-dev",
+  "version": "2.0.0",
+  "feature_schema_version": "2.0.0",
+  "trained_at": "2026-12-27T10:34:45Z",
+  "dataset": "synthetic-dev-v2",
+  "real_labeled_attacks": false,
   "features": [
     "data_length",
     "protocol_encoded",
@@ -16,6 +18,10 @@
     "bidirectional_byte_ratio",
     "packet_iat_entropy"
   ],
+  "architecture": {
+    "mode": "centralized_v1",
+    "federated_learning": "v3_future_possibility"
+  },
   "parameters": {
     "n_estimators": 100,
     "contamination": 0.01,
@@ -25,8 +31,139 @@
     "n_jobs": -1,
     "warm_start": false
   },
+  "models": {
+    "isolation_forest": {
+      "file": "isolation_forest.pkl",
+      "parameters": {
+        "n_estimators": 100,
+        "contamination": 0.01,
+        "max_samples": "auto",
+        "random_state": 42,
+        "bootstrap": false,
+        "n_jobs": -1,
+        "warm_start": false
+      },
+      "metrics": {
+        "false_positive_rate": 0.0385,
+        "detection_rate": 0.8321,
+        "roc_auc": 0.9799,
+        "pr_auc": 0.9143,
+        "per_attack_detection_rate": {
+          "DOS": 1.0,
+          "BRUTE_FORCE": 0.524,
+          "PORT_SCAN": 0.9803
+        },
+        "confidence": {
+          "mean_confidence": 0.7382464981761868,
+          "median_confidence": 0.7213537458525119,
+          "pct_above_0.5": 0.8320833333333333
+        },
+        "passes_fpr_target": true,
+        "latency": {
+          "median_ms": 3.4926,
+          "p95_ms": 3.7379,
+          "p99_ms": 4.0113,
+          "n_runs": 200
+        }
+      }
+    },
+    "xgboost": {
+      "file": "xgboost_model.pkl",
+      "trained": true,
+      "classes": [
+        "BENIGN",
+        "DOS",
+        "BRUTE_FORCE",
+        "PORT_SCAN"
+      ],
+      "parameters": {
+        "n_estimators": 100,
+        "max_depth": 6,
+        "learning_rate": 0.1,
+        "objective": "multi:softprob",
+        "num_class": 4,
+        "eval_metric": "mlogloss",
+        "random_state": 42,
+        "n_jobs": -1
+      },
+      "metrics": {
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "false_positive_rate": 0.0,
+        "attack_detection_rate": 1.0,
+        "per_class": {
+          "BENIGN": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 10000
+          },
+          "DOS": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 775
+          },
+          "BRUTE_FORCE": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 813
+          },
+          "PORT_SCAN": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 812
+          }
+        },
+        "confusion_matrix": {
+          "labels": [
+            "BENIGN",
+            "DOS",
+            "BRUTE_FORCE",
+            "PORT_SCAN"
+          ],
+          "matrix": [
+            [
+              10000,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              775,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              813,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              812
+            ]
+          ]
+        },
+        "latency": {
+          "median_ms": 0.0595,
+          "p95_ms": 0.062,
+          "p99_ms": 0.0642,
+          "n_runs": 200
+        }
+      }
+    }
+  },
   "validation": {
     "false_positive_rate": 0.0385,
+    "detection_rate": 0.8320833333333333,
     "test_size": 0.2
   },
   "score_calibration": {
@@ -34,7 +171,193 @@
     "score_p01": -0.6302005435677841
   },
   "training_data": {
+    "benign_samples": 40000,
+    "attack_samples": 9600,
     "samples": 40000,
     "features": 12
+  },
+  "two_tier_evaluation": {
+    "tier_1_within_kairos": {
+      "dataset": "synthetic-dev-v2",
+      "isolation_forest": {
+        "false_positive_rate": 0.0385,
+        "detection_rate": 0.8321,
+        "roc_auc": 0.9799,
+        "pr_auc": 0.9143,
+        "per_attack_detection_rate": {
+          "DOS": 1.0,
+          "BRUTE_FORCE": 0.524,
+          "PORT_SCAN": 0.9803
+        },
+        "confidence": {
+          "mean_confidence": 0.7382464981761868,
+          "median_confidence": 0.7213537458525119,
+          "pct_above_0.5": 0.8320833333333333
+        },
+        "passes_fpr_target": true,
+        "latency": {
+          "median_ms": 3.4926,
+          "p95_ms": 3.7379,
+          "p99_ms": 4.0113,
+          "n_runs": 200
+        }
+      },
+      "xgboost": {
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "false_positive_rate": 0.0,
+        "attack_detection_rate": 1.0,
+        "per_class": {
+          "BENIGN": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 10000
+          },
+          "DOS": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 775
+          },
+          "BRUTE_FORCE": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 813
+          },
+          "PORT_SCAN": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 812
+          }
+        },
+        "confusion_matrix": {
+          "labels": [
+            "BENIGN",
+            "DOS",
+            "BRUTE_FORCE",
+            "PORT_SCAN"
+          ],
+          "matrix": [
+            [
+              10000,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              775,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              813,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              812
+            ]
+          ]
+        },
+        "latency": {
+          "median_ms": 0.0595,
+          "p95_ms": 0.062,
+          "p99_ms": 0.0642,
+          "n_runs": 200
+        }
+      },
+      "hybrid_if_xgb_rules": {
+        "false_positive_rate": 0.0385,
+        "detection_rate": 1.0,
+        "roc_auc": 0.9994,
+        "pr_auc": 0.9937,
+        "benign_non_null_label_rate": 0.0,
+        "passes_fpr_target": true,
+        "label_precision": {
+          "DOS": 1.0,
+          "BRUTE_FORCE": 1.0,
+          "PORT_SCAN": 1.0
+        },
+        "latency": {
+          "median_ms": 3.6632,
+          "p95_ms": 3.739,
+          "p99_ms": 3.972,
+          "n_runs": 200
+        }
+      },
+      "artifact_sizes_mb": {
+        "isolation_forest_mb": 1.4713,
+        "scaler_mb": 0.0008,
+        "xgboost_model_mb": 0.3065
+      },
+      "feature_ablation_8_vs_12": {
+        "isolation_forest_8f": {
+          "feature_count": 8,
+          "false_positive_rate": 0.0449,
+          "detection_rate": 0.6008,
+          "roc_auc": 0.9446,
+          "pr_auc": 0.7977
+        },
+        "isolation_forest_12f": {
+          "feature_count": 12,
+          "false_positive_rate": 0.0385,
+          "detection_rate": 0.8321,
+          "roc_auc": 0.9799,
+          "pr_auc": 0.9143
+        },
+        "delta_if_12f_minus_8f": {
+          "false_positive_rate": -0.0064,
+          "detection_rate": 0.2313,
+          "roc_auc": 0.0353,
+          "pr_auc": 0.1166
+        },
+        "xgboost_8f": {
+          "feature_count": 8,
+          "accuracy": 1.0,
+          "macro_f1": 1.0,
+          "false_positive_rate": 0.0,
+          "attack_detection_rate": 1.0
+        },
+        "xgboost_12f": {
+          "feature_count": 12,
+          "accuracy": 1.0,
+          "macro_f1": 1.0,
+          "false_positive_rate": 0.0,
+          "attack_detection_rate": 1.0
+        },
+        "delta_xgb_12f_minus_8f": {
+          "accuracy": 0.0,
+          "macro_f1": 0.0,
+          "false_positive_rate": 0.0,
+          "attack_detection_rate": 0.0
+        }
+      }
+    },
+    "tier_2_external_anchors": {
+      "comparability_notice": "External reference anchors provide qualitative context only. Do not make unsupported direct numerical comparisons across systems due to differences in datasets, traffic generators, hardware class (commodity edge ESP32 + laptop vs. datacenter HSM/TEE), and methodology.",
+      "references": [
+        {
+          "system": "TRE (Elhajj, SECRYPT 2026)",
+          "context": "Datacenter-class adaptive threat-response encryption counterpart",
+          "direct_numerical_comparison": false,
+          "caveat": "TRE assumes datacenter-class hardware/infrastructure (not commodity edge); KAIROS evaluates edge-appropriate latency, memory, and entropy throughput."
+        },
+        {
+          "system": "CIC-IDS2017 benchmark literature",
+          "context": "Reference intrusion detection dataset target",
+          "direct_numerical_comparison": false,
+          "caveat": "Current dev-mode run uses synthetic traffic when CIC-IDS2017 CSVs are not supplied locally via --data. Re-run evaluation on real CIC-IDS2017/TON_IoT before publishing benchmark claims."
+        }
+      ]
+    }
   }
 }
