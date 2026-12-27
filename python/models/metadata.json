@@ -1,7 +1,7 @@
 {
   "version": "2.0.0",
   "feature_schema_version": "2.0.0",
-  "trained_at": "2026-12-27T10:34:45Z",
+  "trained_at": "2026-12-27T15:09:51Z",
   "dataset": "synthetic-dev-v2",
   "real_labeled_attacks": false,
   "features": [
@@ -60,9 +60,9 @@
         },
         "passes_fpr_target": true,
         "latency": {
-          "median_ms": 3.4926,
-          "p95_ms": 3.7379,
-          "p99_ms": 4.0113,
+          "median_ms": 3.45,
+          "p95_ms": 3.6057,
+          "p99_ms": 3.7841,
           "n_runs": 200
         }
       }
@@ -153,9 +153,9 @@
           ]
         },
         "latency": {
-          "median_ms": 0.0595,
-          "p95_ms": 0.062,
-          "p99_ms": 0.0642,
+          "median_ms": 0.0596,
+          "p95_ms": 0.0618,
+          "p99_ms": 0.0634,
           "n_runs": 200
         }
       }
@@ -196,9 +196,9 @@
         },
         "passes_fpr_target": true,
         "latency": {
-          "median_ms": 3.4926,
-          "p95_ms": 3.7379,
-          "p99_ms": 4.0113,
+          "median_ms": 3.45,
+          "p95_ms": 3.6057,
+          "p99_ms": 3.7841,
           "n_runs": 200
         }
       },
@@ -269,9 +269,9 @@
           ]
         },
         "latency": {
-          "median_ms": 0.0595,
-          "p95_ms": 0.062,
-          "p99_ms": 0.0642,
+          "median_ms": 0.0596,
+          "p95_ms": 0.0618,
+          "p99_ms": 0.0634,
           "n_runs": 200
         }
       },
@@ -288,9 +288,9 @@
           "PORT_SCAN": 1.0
         },
         "latency": {
-          "median_ms": 3.6632,
-          "p95_ms": 3.739,
-          "p99_ms": 3.972,
+          "median_ms": 3.6314,
+          "p95_ms": 3.6696,
+          "p99_ms": 3.9396,
           "n_runs": 200
         }
       },
