@@ -146,6 +146,12 @@ class DeviceStore {
     return existed;
   }
 
+  nuke() {
+    this.devices = new Map();
+    this.nextSequence = 1;
+    this._save();
+  }
+
   get(id) {
     this._load();
     return this.devices.get(id) || null;
@@ -187,6 +193,16 @@ class VirtualIoTSimulator extends EventEmitter {
       this._logEvent('DEVICE_DELETED_LOCAL', deviceId, { gatewayUntouched: true });
     }
     return deleted;
+  }
+
+  nukeAllLocal() {
+    const count = this.store.list().length;
+    this.disconnectAll();
+    this.inbox.clear();
+    this.history = [];
+    this.events = [];
+    this.store.nuke();
+    return count;
   }
 
   get baseUrl() {
@@ -529,6 +545,7 @@ async function runCli() {
  [4] Register Device with Gateway
  [5] Authenticate Device (Ed25519 Challenge-Response)
  [6] Establish Secure Session
+ [7] NUKE ALL Local Virtual IoT Data
  [0] Back to Main Menu
 `);
       const ch = await ask('Device choice > ');
@@ -627,6 +644,17 @@ async function runCli() {
             const r = await sim.establishSession(src, dst);
             console.log(r.ok ? `${badge.ok} Session ${r.data.sessionId} (${r.data.suite}) expires ${r.data.expiresAt}` : `${badge.fail} ${r.data.error || r.data.reason}`);
           }
+        } else if (ch === '7') {
+          console.log(`\n${badge.warn} WARNING: This will PERMANENTLY delete ALL local virtual devices, Ed25519 keys, inboxes, and message/event history in virtual_devices.json.`);
+          console.log(`${badge.info} Gateway registrations are NOT removed automatically.`);
+          const conf = await ask('Type NUKE to confirm: ');
+          if (conf === 'NUKE') {
+            const count = sim.nukeAllLocal();
+            selectedId = null;
+            console.log(`${badge.ok} Nuked ${count} local virtual device(s) and reset storage.`);
+          } else {
+            console.log(`${badge.info} Cancelled.`);
+          }
         } else {
           console.log(`${badge.warn} Invalid choice.`);
         }
@@ -668,7 +696,18 @@ async function runCli() {
             const prep = await sim.prepareForMessage(src, dst, (m) => console.log(`  ${m}`));
             if (!prep.ok) {
               console.log(`  ${badge.fail} ${prep.message}`);
-            } else {
+            } else if (ch === '7') {
+          console.log(`\n${badge.warn} WARNING: This will PERMANENTLY delete ALL local virtual devices, Ed25519 keys, inboxes, and message/event history in virtual_devices.json.`);
+          console.log(`${badge.info} Gateway registrations are NOT removed automatically.`);
+          const conf = await ask('Type NUKE to confirm: ');
+          if (conf === 'NUKE') {
+            const count = sim.nukeAllLocal();
+            selectedId = null;
+            console.log(`${badge.ok} Nuked ${count} local virtual device(s) and reset storage.`);
+          } else {
+            console.log(`${badge.info} Cancelled.`);
+          }
+        } else {
               console.log(`  ${badge.ok} Both WebSockets are UP. Session is valid.`);
               const msg = await ask('\nEnter message: ');
               const env = sim.sendMessage(src, dst, msg, { sessionId: prep.sessionId });
@@ -688,6 +727,17 @@ async function runCli() {
         } else if (ch === '5') {
           for (const h of sim.history.slice(-20)) {
             console.log(`  [${h.direction}] ${h.deviceId} ${h.message_id || ''} "${h.payload || ''}"`);
+          }
+        } else if (ch === '7') {
+          console.log(`\n${badge.warn} WARNING: This will PERMANENTLY delete ALL local virtual devices, Ed25519 keys, inboxes, and message/event history in virtual_devices.json.`);
+          console.log(`${badge.info} Gateway registrations are NOT removed automatically.`);
+          const conf = await ask('Type NUKE to confirm: ');
+          if (conf === 'NUKE') {
+            const count = sim.nukeAllLocal();
+            selectedId = null;
+            console.log(`${badge.ok} Nuked ${count} local virtual device(s) and reset storage.`);
+          } else {
+            console.log(`${badge.info} Cancelled.`);
           }
         } else {
           console.log(`${badge.warn} Invalid choice.`);
@@ -754,6 +804,17 @@ async function runCli() {
               await new Promise((r) => setTimeout(r, 150));
             }
           } else console.log(`${badge.warn} Connect a device first.`);
+        } else if (ch === '7') {
+          console.log(`\n${badge.warn} WARNING: This will PERMANENTLY delete ALL local virtual devices, Ed25519 keys, inboxes, and message/event history in virtual_devices.json.`);
+          console.log(`${badge.info} Gateway registrations are NOT removed automatically.`);
+          const conf = await ask('Type NUKE to confirm: ');
+          if (conf === 'NUKE') {
+            const count = sim.nukeAllLocal();
+            selectedId = null;
+            console.log(`${badge.ok} Nuked ${count} local virtual device(s) and reset storage.`);
+          } else {
+            console.log(`${badge.info} Cancelled.`);
+          }
         } else {
           console.log(`${badge.warn} Invalid choice.`);
         }

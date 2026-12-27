@@ -164,7 +164,7 @@ async function menuDevices() {
         `${d.deviceId.padEnd(14)} ${name.padEnd(21)} ${(d.authenticated ? 'AUTH' : 'NO').padEnd(8)} ${(d.connected ? 'UP' : 'DOWN').padEnd(6)} ${d.lastSeen || '-'}`
       );
     }
-    console.log('\n[1] Refresh  [2] View Details  [3] Disconnect  [4] Revoke/Unregister  [0] Back');
+    console.log('\n[1] Refresh  [2] View Details  [3] Disconnect  [4] Revoke/Unregister  [5] NUKE ALL  [0] Back');
     const ch = await ask('\nSelect option: ');
     if (ch === '0') return;
     if (ch === '1') continue;
@@ -182,6 +182,16 @@ async function menuDevices() {
       if (conf === 'YES') {
         const res = await api(`/api/devices/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
         console.log(res.ok ? `${badge.ok} Revoked ${id} (${res.data.sessionsTerminated} session(s) terminated).` : `${badge.fail} ${res.data.error || res.error}`);
+      } else {
+        console.log(`${badge.info} Cancelled.`);
+      }
+    } else if (ch === '5') {
+      console.log(`\n${badge.warn} WARNING: This will PERMANENTLY unregister ALL devices, clear ALL auth states, terminate ALL sessions, and disconnect ALL device WebSockets on the live Gateway.`);
+      console.log(`${badge.info} VirtualIoTSim local storage, Gateway config, ML, and Entropy are NOT affected.`);
+      const conf = await ask('Type NUKE to confirm: ');
+      if (conf === 'NUKE') {
+        const res = await api('/api/devices/nuke', { method: 'POST' });
+        console.log(res.ok ? `${badge.ok} Gateway nuked: ${res.data.devicesRemoved} device(s), ${res.data.sessionsTerminated} session(s), ${res.data.socketsClosed} socket(s) cleared.` : `${badge.fail} ${res.data.error || res.error}`);
       } else {
         console.log(`${badge.info} Cancelled.`);
       }
@@ -373,8 +383,17 @@ async function menuValidation() {
   const run = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['test'], {
     cwd: NODEJS_DIR,
     stdio: 'inherit',
+    shell: process.platform === 'win32',
   });
-  console.log(run.status === 0 ? `\n${badge.pass} Validation suite passed.` : `\n${badge.fail} Validation suite exited with code ${run.status}.`);
+  if (run.error) {
+    console.log(`\n${badge.fail} Spawn/execution error: ${run.error.message}`);
+  } else if (run.signal) {
+    console.log(`\n${badge.fail} Validation suite terminated by signal ${run.signal}.`);
+  } else if (run.status === 0) {
+    console.log(`\n${badge.pass} Validation suite passed (exit code 0).`);
+  } else {
+    console.log(`\n${badge.fail} Validation suite failed with exit code ${run.status}.`);
+  }
   await pause();
 }
 

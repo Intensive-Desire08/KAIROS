@@ -273,6 +273,45 @@ function createApiRouter(deps = {}) {
     res.json({ devices });
   });
 
+  // POST /api/devices/nuke (localhost admin only — unregisters all IoT devices & clears sessions/auth)
+  router.post('/devices/nuke', requireLocalAdmin, (_req, res) => {
+    const devices = deviceRegistry ? deviceRegistry.listDevices() : [];
+    let socketsClosed = 0;
+    if (webSocketServer) {
+      for (const [id, set] of Array.from(webSocketServer.clients.entries())) {
+        if (id === '__monitor__' || id === '__dashboard__') continue;
+        for (const ws of Array.from(set)) {
+          ws.close();
+          socketsClosed += 1;
+        }
+      }
+    }
+    const sessionsTerminated = sessionManager ? sessionManager.sessions.size : 0;
+    if (sessionManager) {
+      sessionManager.sessions.clear();
+      sessionManager.challenges.clear();
+      if (sessionManager.authenticatedDevices) {
+        sessionManager.authenticatedDevices.clear();
+      }
+    }
+    for (const d of devices) {
+      deviceRegistry.removeDevice(d.deviceId);
+    }
+    emit({
+      level: 'WARN',
+      category: 'DEVICE',
+      event: 'DEVICES_NUKED',
+      direction: 'internal',
+      details: { devicesRemoved: devices.length, sessionsTerminated, socketsClosed },
+    });
+    return res.json({
+      status: 'nuked',
+      devicesRemoved: devices.length,
+      sessionsTerminated,
+      socketsClosed,
+    });
+  });
+
   // GET /api/devices/:deviceId
   router.get('/devices/:deviceId', (req, res) => {
     const { deviceId } = req.params;
@@ -343,6 +382,45 @@ function createApiRouter(deps = {}) {
       details: { sessionsTerminated },
     });
     return res.json({ status: 'revoked', deviceId, sessionsTerminated });
+  });
+
+  // POST /api/devices/nuke (localhost admin only — unregisters all IoT devices & clears sessions/auth)
+  router.post('/devices/nuke', requireLocalAdmin, (_req, res) => {
+    const devices = deviceRegistry ? deviceRegistry.listDevices() : [];
+    let socketsClosed = 0;
+    if (webSocketServer) {
+      for (const [id, set] of Array.from(webSocketServer.clients.entries())) {
+        if (id === '__monitor__' || id === '__dashboard__') continue;
+        for (const ws of Array.from(set)) {
+          ws.close();
+          socketsClosed += 1;
+        }
+      }
+    }
+    const sessionsTerminated = sessionManager ? sessionManager.sessions.size : 0;
+    if (sessionManager) {
+      sessionManager.sessions.clear();
+      sessionManager.challenges.clear();
+      if (sessionManager.authenticatedDevices) {
+        sessionManager.authenticatedDevices.clear();
+      }
+    }
+    for (const d of devices) {
+      deviceRegistry.removeDevice(d.deviceId);
+    }
+    emit({
+      level: 'WARN',
+      category: 'DEVICE',
+      event: 'DEVICES_NUKED',
+      direction: 'internal',
+      details: { devicesRemoved: devices.length, sessionsTerminated, socketsClosed },
+    });
+    return res.json({
+      status: 'nuked',
+      devicesRemoved: devices.length,
+      sessionsTerminated,
+      socketsClosed,
+    });
   });
 
   // GET /api/devices/:deviceId/sessions
