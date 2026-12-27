@@ -1,6 +1,17 @@
 'use strict';
 
+const crypto = require('crypto');
 const express = require('express');
+
+function isLoopback(ip) {
+  if (!ip) return false;
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+function fingerprintPublicKey(pub) {
+  if (!pub) return null;
+  return crypto.createHash('sha256').update(String(pub)).digest('hex').slice(0, 16);
+}
 
 function createApiRouter(deps = {}) {
   const {
@@ -149,12 +160,40 @@ function createApiRouter(deps = {}) {
     });
   });
 
-  // POST /api/session/request
+  // POST /api/session/request — enforce authoritative registration + auth checks
   router.post('/session/request', async (req, res) => {
     const requestId = eventBus ? eventBus.nextId('REQ') : null;
     const { sourceDevice, targetDevice, sourceIP, targetIP } = req.body || {};
     if (!sourceDevice || !targetDevice) {
       return res.status(400).json({ error: 'sourceDevice and targetDevice are required', requestId });
+    }
+
+    const reject = (status, reason, message) => {
+      emit({
+        level: 'WARN',
+        category: 'SESSION',
+        event: 'SESSION_REJECTED',
+        direction: 'outgoing',
+        requestId,
+        deviceId: sourceDevice,
+        details: { targetDevice, reason },
+      });
+      return res.status(status).json({ error: message, reason, requestId });
+    };
+
+    if (!deviceRegistry.hasDevice(sourceDevice)) {
+      return reject(403, 'source_unregistered', `Source device '${sourceDevice}' is not registered`);
+    }
+    if (!sessionManager.isAuthenticated(sourceDevice)) {
+      return reject(403, 'source_unauthenticated', `Source device '${sourceDevice}' is not authenticated`);
+    }
+    if (targetDevice !== 'gateway') {
+      if (!deviceRegistry.hasDevice(targetDevice)) {
+        return reject(403, 'target_unregistered', `Target device '${targetDevice}' is not registered`);
+      }
+      if (!sessionManager.isAuthenticated(targetDevice)) {
+        return reject(403, 'target_unauthenticated', `Target device '${targetDevice}' is not authenticated`);
+      }
     }
 
     const sourcePub = deviceRegistry.getPublicKey(sourceDevice);
@@ -203,18 +242,158 @@ function createApiRouter(deps = {}) {
     });
   });
 
+  const requireLocalAdmin = (req, res, next) => {
+    const ip = req.socket ? req.socket.remoteAddress : req.ip;
+    if (!isLoopback(ip)) {
+      emit({
+        level: 'WARN',
+        category: 'SECURITY',
+        event: 'UNAUTHORIZED_ADMIN_REQUEST',
+        direction: 'incoming',
+        details: { path: req.originalUrl, ip },
+      });
+      return res.status(403).json({ error: 'Administrative endpoint restricted to localhost' });
+    }
+    return next();
+  };
+
   // GET /api/devices
   router.get('/devices', (_req, res) => {
     const devices = deviceRegistry
       ? deviceRegistry.listDevices().map((d) => ({
           deviceId: d.deviceId,
           metadata: d.metadata,
+          publicKeyFingerprint: fingerprintPublicKey(d.publicKey),
           registeredAt: d.registeredAt,
           lastSeen: d.lastSeen,
           authenticated: sessionManager ? sessionManager.isAuthenticated(d.deviceId) : false,
+          connected: webSocketServer ? webSocketServer.clients.has(d.deviceId) : false,
         }))
       : [];
     res.json({ devices });
+  });
+
+  // GET /api/devices/:deviceId
+  router.get('/devices/:deviceId', (req, res) => {
+    const { deviceId } = req.params;
+    const d = deviceRegistry ? deviceRegistry.getDevice(deviceId) : null;
+    if (!d) {
+      return res.status(404).json({ error: `Device '${deviceId}' not found` });
+    }
+    const sessions = sessionManager
+      ? sessionManager.listSessions().filter((s) => s.sourceDevice === deviceId || s.targetDevice === deviceId)
+      : [];
+    return res.json({
+      deviceId: d.deviceId,
+      metadata: d.metadata,
+      publicKeyFingerprint: fingerprintPublicKey(d.publicKey),
+      registeredAt: d.registeredAt,
+      lastSeen: d.lastSeen,
+      authenticated: sessionManager ? sessionManager.isAuthenticated(deviceId) : false,
+      connected: webSocketServer ? webSocketServer.clients.has(deviceId) : false,
+      activeSessions: sessions,
+    });
+  });
+
+  // POST /api/devices/:deviceId/disconnect (localhost admin only)
+  router.post('/devices/:deviceId/disconnect', requireLocalAdmin, (req, res) => {
+    const { deviceId } = req.params;
+    if (!deviceRegistry || !deviceRegistry.hasDevice(deviceId)) {
+      return res.status(404).json({ error: `Device '${deviceId}' not found` });
+    }
+    let closed = 0;
+    if (webSocketServer && webSocketServer.clients.has(deviceId)) {
+      for (const ws of Array.from(webSocketServer.clients.get(deviceId))) {
+        ws.close();
+        closed += 1;
+      }
+    }
+    emit({
+      category: 'DEVICE',
+      event: 'DEVICE_DISCONNECTED_ADMIN',
+      direction: 'internal',
+      deviceId,
+      details: { socketsClosed: closed },
+    });
+    return res.json({ status: 'disconnected', deviceId, socketsClosed: closed });
+  });
+
+  // POST /api/devices/:deviceId/revoke (localhost admin only)
+  router.post('/devices/:deviceId/revoke', requireLocalAdmin, (req, res) => {
+    const { deviceId } = req.params;
+    if (!deviceRegistry || !deviceRegistry.hasDevice(deviceId)) {
+      return res.status(404).json({ error: `Device '${deviceId}' not found` });
+    }
+    if (webSocketServer && webSocketServer.clients.has(deviceId)) {
+      for (const ws of Array.from(webSocketServer.clients.get(deviceId))) {
+        ws.close();
+      }
+    }
+    const sessionsTerminated = sessionManager ? sessionManager.terminateAllSessionsForDevice(deviceId) : 0;
+    if (sessionManager && sessionManager.authenticatedDevices) {
+      sessionManager.authenticatedDevices.delete(deviceId);
+    }
+    deviceRegistry.removeDevice(deviceId);
+    emit({
+      level: 'WARN',
+      category: 'DEVICE',
+      event: 'DEVICE_REVOKED',
+      direction: 'internal',
+      deviceId,
+      details: { sessionsTerminated },
+    });
+    return res.json({ status: 'revoked', deviceId, sessionsTerminated });
+  });
+
+  // GET /api/devices/:deviceId/sessions
+  router.get('/devices/:deviceId/sessions', (req, res) => {
+    const { deviceId } = req.params;
+    const sessions = sessionManager
+      ? sessionManager.listSessions().filter((s) => s.sourceDevice === deviceId || s.targetDevice === deviceId)
+      : [];
+    res.json({ deviceId, sessions });
+  });
+
+  // GET /api/sessions
+  router.get('/sessions', (_req, res) => {
+    res.json({ sessions: sessionManager ? sessionManager.listSessions() : [] });
+  });
+
+  // GET /api/sessions/:sessionId
+  router.get('/sessions/:sessionId', (req, res) => {
+    const { sessionId } = req.params;
+    const s = sessionManager ? sessionManager.getSession(sessionId) : null;
+    if (!s) {
+      return res.status(404).json({ error: `Session '${sessionId}' not found` });
+    }
+    return res.json({
+      sessionId: s.sessionId,
+      sourceDevice: s.sourceDevice,
+      targetDevice: s.targetDevice,
+      suite: 'KAIROS-HYBRID-01',
+      rotationCount: s.rotationCount,
+      status: s.status,
+      createdAt: new Date(s.createdAt).toISOString(),
+      expiresAt: new Date(s.expiresAt).toISOString(),
+      remainingSeconds: Math.max(0, Math.round((s.expiresAt - Date.now()) / 1000)),
+    });
+  });
+
+  // POST /api/sessions/:sessionId/terminate (localhost admin only)
+  router.post('/sessions/:sessionId/terminate', requireLocalAdmin, (req, res) => {
+    const { sessionId } = req.params;
+    const ok = sessionManager ? sessionManager.terminateSession(sessionId) : false;
+    if (!ok) {
+      return res.status(404).json({ error: `Session '${sessionId}' not found` });
+    }
+    emit({
+      level: 'WARN',
+      category: 'SESSION',
+      event: 'SESSION_TERMINATED',
+      direction: 'internal',
+      sessionId,
+    });
+    return res.json({ status: 'terminated', sessionId });
   });
 
   // GET /api/events — recent Gateway events (localhost diagnostic tooling)
@@ -222,9 +401,9 @@ function createApiRouter(deps = {}) {
     if (!eventBus) {
       return res.json({ events: [] });
     }
-    const { category, deviceId, sessionId, messageId, limit } = req.query || {};
+    const { category, deviceId, sessionId, messageId, level, limit } = req.query || {};
     res.json({
-      events: eventBus.getRecent({ category, deviceId, sessionId, messageId, limit }),
+      events: eventBus.getRecent({ category, deviceId, sessionId, messageId, level, limit }),
     });
   });
 

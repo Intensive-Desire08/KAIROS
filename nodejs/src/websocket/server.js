@@ -12,6 +12,8 @@ class GatewayWebSocketServer {
     this.logger = options.logger || null;
     this.pipeline = options.pipeline || null;
     this.eventBus = options.eventBus || null;
+    this.sessionManager = options.sessionManager || null;
+    this.deviceRegistry = options.deviceRegistry || null;
     this.maxPayload = options.maxMessageSizeBytes || 1048576;
     this.pingIntervalMs = (options.pingIntervalSeconds || 30) * 1000;
 
@@ -64,7 +66,17 @@ class GatewayWebSocketServer {
       });
 
       ws.on('message', (raw) => {
-        this._handleMessage(ws, raw, req.socket ? req.socket.remoteAddress : null);
+        Promise.resolve(this._handleMessage(ws, raw, req.socket ? req.socket.remoteAddress : null)).catch((err) => {
+          if (this.logger) {
+            this.logger.error('WebSocket message handler failed', {
+              deviceId: ws.deviceId || null,
+              error: err && err.message ? err.message : String(err),
+            });
+          }
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', error: 'Internal Gateway error while handling message' }));
+          }
+        });
       });
 
       ws.on('close', () => {
@@ -181,6 +193,68 @@ class GatewayWebSocketServer {
         messageId,
         details: { target, bytes: raw.length },
       });
+
+      // Authoritative message authorization check when wired to Gateway managers
+      if (this.deviceRegistry && (!this.deviceRegistry.hasDevice(source))) {
+        this._emit({
+          level: 'WARN',
+          category: 'SECURITY',
+          event: 'MESSAGE_REJECTED',
+          direction: 'outgoing',
+          deviceId: source,
+          sessionId,
+          messageId,
+          details: { reason: 'sender_unregistered' },
+        });
+        ws.send(JSON.stringify({ type: 'error', message_id: messageId, reason: 'sender_unregistered', error: 'Sender not registered' }));
+        return;
+      }
+      if (this.sessionManager) {
+        if (!this.sessionManager.isAuthenticated(source)) {
+          this._emit({
+            level: 'WARN',
+            category: 'SECURITY',
+            event: 'MESSAGE_REJECTED',
+            direction: 'outgoing',
+            deviceId: source,
+            sessionId,
+            messageId,
+            details: { reason: 'sender_unauthenticated' },
+          });
+          ws.send(JSON.stringify({ type: 'error', message_id: messageId, reason: 'sender_unauthenticated', error: 'Sender not authenticated' }));
+          return;
+        }
+        const activeSession = this.sessionManager.getSession(sessionId);
+        if (!activeSession) {
+          this._emit({
+            level: 'WARN',
+            category: 'SECURITY',
+            event: 'MESSAGE_REJECTED',
+            direction: 'outgoing',
+            deviceId: source,
+            sessionId,
+            messageId,
+            details: { reason: 'invalid_or_expired_session' },
+          });
+          ws.send(JSON.stringify({ type: 'error', message_id: messageId, reason: 'invalid_or_expired_session', error: 'Session is invalid, expired, or terminated' }));
+          return;
+        }
+        const isParticipant = activeSession.sourceDevice === source || activeSession.targetDevice === source;
+        if (!isParticipant) {
+          this._emit({
+            level: 'WARN',
+            category: 'SECURITY',
+            event: 'MESSAGE_REJECTED',
+            direction: 'outgoing',
+            deviceId: source,
+            sessionId,
+            messageId,
+            details: { reason: 'sender_not_session_participant' },
+          });
+          ws.send(JSON.stringify({ type: 'error', message_id: messageId, reason: 'sender_not_session_participant', error: 'Sender is not a participant in this session' }));
+          return;
+        }
+      }
 
       let result = { allowed: true, threat: null, actions: [] };
       if (this.pipeline) {

@@ -200,17 +200,105 @@ class VirtualIoTSimulator extends EventEmitter {
     return entry;
   }
 
-  async _http(route, method = 'GET', body = undefined) {
-    const headers = { Accept: 'application/json' };
-    const init = { method, headers };
-    if (body !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      init.body = JSON.stringify(body);
+  async _http(route, method = 'GET', body = undefined, timeoutMs = 3000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const headers = { Accept: 'application/json' };
+      const init = { method, headers, signal: controller.signal };
+      if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(body);
+      }
+      const res = await fetch(`${this.baseUrl}${route}`, init);
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : {};
+      return { ok: res.ok, status: res.status, data };
+    } finally {
+      clearTimeout(timer);
     }
-    const res = await fetch(`${this.baseUrl}${route}`, init);
-    const text = await res.text();
-    const data = text ? JSON.parse(text) : {};
-    return { ok: res.ok, status: res.status, data };
+  }
+
+  async syncDeviceStatus(deviceId) {
+    try {
+      const r = await this._http(`/api/devices/${encodeURIComponent(deviceId)}`);
+      if (r.status === 404) {
+        return {
+          gatewayOnline: true,
+          registered: false,
+          authenticated: false,
+          connected: false,
+          activeSessions: [],
+          syncedAt: new Date().toISOString(),
+        };
+      }
+      if (!r.ok) {
+        return { gatewayOnline: false, syncedAt: new Date().toISOString() };
+      }
+      return {
+        gatewayOnline: true,
+        registered: true,
+        authenticated: Boolean(r.data.authenticated),
+        connected: Boolean(r.data.connected),
+        activeSessions: Array.isArray(r.data.activeSessions) ? r.data.activeSessions : [],
+        syncedAt: new Date().toISOString(),
+      };
+    } catch (_err) {
+      return { gatewayOnline: false, syncedAt: new Date().toISOString() };
+    }
+  }
+
+  async prepareForMessage(sourceDevice, destinationDevice, log = () => {}) {
+    const srcState = await this.syncDeviceStatus(sourceDevice);
+    if (!srcState.gatewayOnline) {
+      return { ok: false, reason: 'gateway_unreachable', message: 'Gateway is unreachable; cannot verify state.' };
+    }
+    if (!srcState.registered) {
+      return { ok: false, reason: 'sender_unregistered', message: `Sender '${sourceDevice}' is not registered with Gateway.` };
+    }
+    if (!srcState.authenticated) {
+      return { ok: false, reason: 'sender_unauthenticated', message: `Sender '${sourceDevice}' is not authenticated.` };
+    }
+    log(`${badge.ok} Sender registered & authenticated`);
+
+    const dstState = await this.syncDeviceStatus(destinationDevice);
+    if (!dstState.gatewayOnline) {
+      return { ok: false, reason: 'gateway_unreachable', message: 'Gateway is unreachable; cannot verify recipient state.' };
+    }
+    if (!dstState.registered) {
+      return { ok: false, reason: 'recipient_unregistered', message: `Recipient '${destinationDevice}' is not registered with Gateway.` };
+    }
+    if (!dstState.authenticated) {
+      return { ok: false, reason: 'recipient_unauthenticated', message: `Recipient '${destinationDevice}' is not authenticated.` };
+    }
+    log(`${badge.ok} Recipient registered & authenticated`);
+
+    const session = srcState.activeSessions.find(
+      (s) =>
+        (s.sourceDevice === sourceDevice && s.targetDevice === destinationDevice) ||
+        (s.sourceDevice === destinationDevice && s.targetDevice === sourceDevice)
+    );
+    if (!session) {
+      return {
+        ok: false,
+        reason: 'no_active_session',
+        message: `No active session between '${sourceDevice}' and '${destinationDevice}'. Establish one manually first.`,
+      };
+    }
+    log(`${badge.ok} Active session verified: ${session.sessionId}`);
+
+    if (!this.sockets.has(sourceDevice)) {
+      log(`${badge.warn} Sender WebSocket is DOWN. Connecting ${sourceDevice}...`);
+      await this.connectWebSocket(sourceDevice);
+      log(`${badge.ok} Sender WebSocket connected.`);
+    }
+    if (!this.sockets.has(destinationDevice)) {
+      log(`${badge.warn} Recipient WebSocket is DOWN. Connecting ${destinationDevice}...`);
+      await this.connectWebSocket(destinationDevice);
+      log(`${badge.ok} Recipient WebSocket connected.`);
+    }
+
+    return { ok: true, sessionId: session.sessionId };
   }
 
   async checkGatewayHealth() {
@@ -420,14 +508,11 @@ async function runCli() {
       console.log(`
  DEVICE MANAGEMENT
  [1] Create New Virtual Device
- [2] View All Virtual Devices
- [3] Select Active Device
- [4] Device Details
- [5] Rename Virtual Device
- [6] Delete Virtual Device
- [7] Register Device with Gateway
- [8] Authenticate Device (Ed25519 Challenge-Response)
- [9] Establish Secure Session
+ [2] View All Virtual Devices (live sync + Select/Rename/Delete)
+ [3] Device Details (live Gateway status)
+ [4] Register Device with Gateway
+ [5] Authenticate Device (Ed25519 Challenge-Response)
+ [6] Establish Secure Session
  [0] Back to Main Menu
 `);
       const ch = await ask('Device choice > ');
@@ -441,89 +526,90 @@ async function runCli() {
           selectedId = rec.deviceId;
           console.log(`${badge.ok} Created ${rec.deviceId} ("${rec.name}") with persistent Ed25519 identity.`);
         } else if (ch === '2') {
-          const list = sim.store.list();
-          if (list.length === 0) console.log('No devices yet.');
-          else {
-            console.log('DEVICE ID    NAME                      TYPE        REG  AUTH WS    SESSION');
+          while (true) {
+            const list = sim.store.list();
+            console.log('\nDEVICE ID    NAME                      REG      AUTH     WS    SESSION (LIVE)');
             console.log('-'.repeat(80));
+            if (list.length === 0) console.log('  (no virtual devices)');
             for (const d of list) {
-              const wsUp = sim.sockets.has(d.deviceId) ? 'UP' : 'DOWN';
+              const st = await sim.syncDeviceStatus(d.deviceId);
+              const reg = st.gatewayOnline ? (st.registered ? 'YES' : 'NO') : 'UNKNOWN';
+              const auth = st.gatewayOnline ? (st.authenticated ? 'YES' : 'NO') : 'UNKNOWN';
+              const wsUp = st.gatewayOnline ? (st.connected ? 'UP' : 'DOWN') : (sim.sockets.has(d.deviceId) ? 'UP*' : 'DOWN*');
+              const sid = st.gatewayOnline && st.activeSessions[0] ? st.activeSessions[0].sessionId : '-';
               console.log(
-                `${d.deviceId.padEnd(12)} ${String(d.name || d.deviceId).slice(0, 24).padEnd(25)} ${String(d.type).slice(0, 10).padEnd(11)} ${(d.registered ? 'YES' : 'NO').padEnd(4)} ${(d.authenticated ? 'YES' : 'NO').padEnd(4)} ${wsUp.padEnd(5)} ${d.sessionId || '-'}`
+                `${d.deviceId.padEnd(12)} ${String(d.name || d.deviceId).slice(0, 24).padEnd(25)} ${reg.padEnd(8)} ${auth.padEnd(8)} ${wsUp.padEnd(5)} ${sid}`
               );
             }
-          }
-        } else if (ch === '3') {
-          const id = await ask('Enter Device ID to select: ');
-          if (sim.store.get(id)) {
-            selectedId = id;
-            console.log(`${badge.ok} Selected ${id}`);
-          } else console.log(`${badge.warn} Device not found.`);
-        } else if (ch === '4') {
-          const id = await ensureSelected();
-          const dev = id && sim.store.get(id);
-          if (!dev) console.log(`${badge.warn} Device not found.`);
-          else {
-            console.log(`  DEVICE ID    : ${dev.deviceId}`);
-            console.log(`  NAME         : ${dev.name}`);
-            console.log(`  TYPE         : ${dev.type}`);
-            console.log(`  CREATED      : ${dev.createdAt}`);
-            console.log(`  REGISTERED   : ${dev.registered ? 'YES' : 'NO'}`);
-            console.log(`  AUTHENTICATED: ${dev.authenticated ? 'YES' : 'NO'}`);
-            console.log(`  WEBSOCKET    : ${sim.sockets.has(id) ? 'UP' : 'DOWN'}`);
-            console.log(`  SESSION ID   : ${dev.sessionId || 'none'}`);
-            console.log(`  SUITE        : ${dev.suite || 'none'}`);
-            console.log(`  KEY STORAGE  : [PRIVATE KEY HIDDEN] (dev-only JSON store)`);
-          }
-        } else if (ch === '5') {
-          const id = await ensureSelected();
-          if (!id) console.log(`${badge.warn} No device selected.`);
-          else {
-            const newName = await ask(`New name for ${id}: `);
-            const updated = sim.store.rename(id, newName);
-            console.log(updated ? `${badge.ok} Renamed ${id} -> "${updated.name}" (identity preserved).` : `${badge.warn} Device not found.`);
-          }
-        } else if (ch === '6') {
-          const id = (await ask(`Device ID to delete [${selectedId || ''}]: `)) || selectedId;
-          const dev = id && sim.store.get(id);
-          if (!dev) console.log(`${badge.warn} Device not found.`);
-          else {
-            console.log(`\n  DEVICE ID : ${dev.deviceId}`);
-            console.log(`  NAME      : ${dev.name}`);
-            console.log(`  TYPE      : ${dev.type}`);
-            console.log(`  WEBSOCKET : ${sim.sockets.has(id) ? 'UP' : 'DOWN'}`);
-            console.log(`${badge.warn} WARNING: Local Ed25519 cryptographic identity will be PERMANENTLY deleted.`);
-            console.log(`${badge.info} Gateway registration is NOT removed automatically.`);
-            const confirm = await ask('Type YES to confirm local deletion: ');
-            if (confirm === 'YES') {
-              sim.deleteDevice(id);
-              if (selectedId === id) selectedId = null;
-              console.log(`${badge.ok} Deleted ${id} from local simulator store.`);
-            } else {
-              console.log(`${badge.info} Deletion cancelled.`);
+            console.log('\n[1] Refresh  [2] Select  [3] Rename  [4] Delete  [0] Back');
+            const sub = await ask('Action > ');
+            if (sub === '0') break;
+            if (sub === '1') continue;
+            if (sub === '2') {
+              const id = await ask('Device ID to select: ');
+              if (sim.store.get(id)) {
+                selectedId = id;
+                console.log(`${badge.ok} Selected ${id}`);
+              } else console.log(`${badge.warn} Device not found.`);
+            } else if (sub === '3') {
+              const id = (await ask(`Device ID to rename [${selectedId || ''}]: `)) || selectedId;
+              const newName = await ask(`New name for ${id}: `);
+              const updated = id && sim.store.rename(id, newName);
+              console.log(updated ? `${badge.ok} Renamed ${id} -> "${updated.name}" (identity preserved).` : `${badge.warn} Device not found.`);
+            } else if (sub === '4') {
+              const id = (await ask(`Device ID to delete [${selectedId || ''}]: `)) || selectedId;
+              const dev = id && sim.store.get(id);
+              if (!dev) console.log(`${badge.warn} Device not found.`);
+              else {
+                console.log(`${badge.warn} Permanently deleting local Ed25519 identity for ${id} (Gateway registration untouched).`);
+                const confirm = await ask('Type YES to confirm: ');
+                if (confirm === 'YES') {
+                  sim.deleteDevice(id);
+                  if (selectedId === id) selectedId = null;
+                  console.log(`${badge.ok} Deleted ${id} locally.`);
+                }
+              }
             }
           }
-        } else if (ch === '7') {
+          continue;
+        } else if (ch === '3') {
+          const id = (await ask(`Device ID to inspect [${selectedId || ''}]: `)) || selectedId;
+          const dev = id && sim.store.get(id);
+          if (!dev) console.log(`${badge.warn} Device not found.`);
+          else {
+            const st = await sim.syncDeviceStatus(id);
+            console.log(`  DEVICE ID        : ${dev.deviceId}`);
+            console.log(`  NAME             : ${dev.name}`);
+            console.log(`  TYPE             : ${dev.type}`);
+            console.log(`  LOCAL IDENTITY   : AVAILABLE (private key hidden; dev-only JSON store)`);
+            console.log(`  GATEWAY ONLINE   : ${st.gatewayOnline ? 'ONLINE' : 'OFFLINE'}`);
+            console.log(`  GATEWAY REG      : ${st.gatewayOnline ? (st.registered ? 'REGISTERED' : 'NOT REGISTERED / REVOKED') : 'UNKNOWN'}`);
+            console.log(`  GATEWAY AUTH     : ${st.gatewayOnline ? (st.authenticated ? 'AUTHENTICATED' : 'UNAUTHENTICATED') : 'UNKNOWN'}`);
+            console.log(`  WEBSOCKET        : ${st.gatewayOnline ? (st.connected ? 'CONNECTED' : 'DISCONNECTED') : 'UNKNOWN'}`);
+            console.log(`  ACTIVE SESSIONS  : ${st.gatewayOnline ? st.activeSessions.length : 'UNKNOWN'}`);
+            console.log(`  LAST SYNC        : ${st.syncedAt}`);
+          }
+        } else if (ch === '4') {
           const id = await ensureSelected();
           if (!id) console.log(`${badge.warn} Create a device first.`);
           else {
             const r = await sim.registerDevice(id);
             console.log(r.ok ? `${badge.ok} Registered ${id} (req=${r.data.requestId})` : `${badge.fail} ${r.data.error || r.status}`);
           }
-        } else if (ch === '8') {
+        } else if (ch === '5') {
           const id = await ensureSelected();
           if (!id) console.log(`${badge.warn} Create a device first.`);
           else {
             const r = await sim.authenticateDevice(id);
             console.log(r.ok ? `${badge.ok} Authenticated ${id} (challenge=${r.data.challengeId})` : `${badge.fail} ${r.data.reason || r.data.error}`);
           }
-        } else if (ch === '9') {
+        } else if (ch === '6') {
           const src = await ensureSelected();
           if (!src) console.log(`${badge.warn} Create a device first.`);
           else {
             const dst = (await ask('Destination Device [gateway]: ')) || 'gateway';
             const r = await sim.establishSession(src, dst);
-            console.log(r.ok ? `${badge.ok} Session ${r.data.sessionId} (${r.data.suite}) expires ${r.data.expiresAt}` : `${badge.fail} ${r.data.error}`);
+            console.log(r.ok ? `${badge.ok} Session ${r.data.sessionId} (${r.data.suite}) expires ${r.data.expiresAt}` : `${badge.fail} ${r.data.error || r.data.reason}`);
           }
         } else {
           console.log(`${badge.warn} Invalid choice.`);
@@ -562,9 +648,16 @@ async function runCli() {
           if (!src) console.log(`${badge.warn} Create a device first.`);
           else {
             const dst = (await ask('Destination Device [SENSOR_002]: ')) || 'SENSOR_002';
-            const msg = await ask('Enter message: ');
-            const env = sim.sendMessage(src, dst, msg);
-            console.log(`${badge.ok} Sent ${env.message_id} (session=${env.session_id}) -> ${dst}`);
+            console.log(`\n[Message Delivery Preparation]\nSender: ${src}  Recipient: ${dst}`);
+            const prep = await sim.prepareForMessage(src, dst, (m) => console.log(`  ${m}`));
+            if (!prep.ok) {
+              console.log(`  ${badge.fail} ${prep.message}`);
+            } else {
+              console.log(`  ${badge.ok} Both WebSockets are UP. Session is valid.`);
+              const msg = await ask('\nEnter message: ');
+              const env = sim.sendMessage(src, dst, msg, { sessionId: prep.sessionId });
+              console.log(`${badge.ok} Sent ${env.message_id} (session=${env.session_id}) -> ${dst}`);
+            }
           }
         } else if (ch === '3') {
           const id = await ensureSelected();

@@ -129,4 +129,29 @@ describe('VirtualIoTSim <-> Gateway E2E integration', () => {
 
     monitorWs.close();
   });
+
+  test('rejects unauthenticated/unregistered session requests and syncs revocation', async () => {
+    // Unregistered device cannot establish session
+    const s1 = await sim.establishSession('GHOST_DEV', 'SENSOR_001');
+    expect(s1.ok).toBe(false);
+    expect(s1.status).toBe(403);
+    expect(s1.data.reason).toBe('source_unregistered');
+
+    // Registered but unauthenticated device cannot establish session
+    sim.store.create('Unauth Sensor', 'sensor', 'UNAUTH_001');
+    await sim.registerDevice('UNAUTH_001');
+    const s2 = await sim.establishSession('UNAUTH_001', 'gateway');
+    expect(s2.ok).toBe(false);
+    expect(s2.status).toBe(403);
+    expect(s2.data.reason).toBe('source_unauthenticated');
+
+    // Revoking SENSOR_001 reflects immediately in syncDeviceStatus
+    const rev = await fetch(`http://127.0.0.1:${port}/api/devices/SENSOR_001/revoke`, { method: 'POST' });
+    expect(rev.ok).toBe(true);
+    const synced = await sim.syncDeviceStatus('SENSOR_001');
+    expect(synced.gatewayOnline).toBe(true);
+    expect(synced.registered).toBe(false);
+    expect(synced.authenticated).toBe(false);
+    expect(synced.activeSessions.length).toBe(0);
+  });
 });

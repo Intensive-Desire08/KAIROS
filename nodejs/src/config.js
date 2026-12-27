@@ -86,6 +86,12 @@ function loadConfig(configPath = process.env.KAIROS_CONFIG || DEFAULT_CONFIG_PAT
   if (process.env.LOG_LEVEL) {
     config.data.log_level = process.env.LOG_LEVEL;
   }
+  if (process.env.SESSION_DEFAULT_LIFETIME_SECONDS) {
+    config.session.default_lifetime_seconds = Number(process.env.SESSION_DEFAULT_LIFETIME_SECONDS);
+  }
+  if (process.env.SESSION_MAX_LIFETIME_SECONDS) {
+    config.session.max_lifetime_seconds = Number(process.env.SESSION_MAX_LIFETIME_SECONDS);
+  }
 
   return config;
 }

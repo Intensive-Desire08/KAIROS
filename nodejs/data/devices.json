@@ -8,7 +8,7 @@
         "role": "sensor"
       },
       "registeredAt": "2026-12-27T07:28:31.446Z",
-      "lastSeen": "2026-12-27T07:31:28.911Z"
+      "lastSeen": "2026-12-27T11:53:13.096Z"
     },
     "SENSOR_002": {
       "deviceId": "SENSOR_002",
@@ -18,7 +18,7 @@
         "role": "sensor"
       },
       "registeredAt": "2026-12-27T07:30:31.707Z",
-      "lastSeen": "2026-12-27T07:31:14.139Z"
+      "lastSeen": "2026-12-27T11:52:45.380Z"
     },
     "SENSOR_004": {
       "deviceId": "SENSOR_004",
@@ -27,8 +27,18 @@
         "name": "Kitchen Fire Sensor",
         "role": "sensor"
       },
-      "registeredAt": "2026-12-27T07:38:51.648Z",
-      "lastSeen": "2026-12-27T07:39:47.681Z"
+      "registeredAt": "2026-12-27T08:00:53.830Z",
+      "lastSeen": "2026-12-27T08:00:59.301Z"
+    },
+    "PRINTER_001": {
+      "deviceId": "PRINTER_001",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAnpmE4HIOVuSVQMQDnjlnjSe+55vrXa0SyB84/lgBB+g=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Printer",
+        "role": "printer"
+      },
+      "registeredAt": "2026-12-27T10:46:45.040Z",
+      "lastSeen": "2026-12-27T11:53:31.493Z"
     }
   }
 }

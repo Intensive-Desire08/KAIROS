@@ -22,7 +22,9 @@ function createApp(deps = {}) {
     level: cfg.data.log_level,
     logPath: path.resolve(__dirname, cfg.data.log_path),
   });
-  const eventBus = deps.eventBus || new GatewayEventBus();
+  const eventBus = deps.eventBus || new GatewayEventBus({
+    printToConsole: require.main === module,
+  });
   const entropyClient = deps.entropyClient || new EntropyClient({
     url: cfg.entropy.url,
     timeoutMs: cfg.entropy.timeout_ms,
@@ -49,6 +51,8 @@ function createApp(deps = {}) {
   const webSocketServer = deps.webSocketServer || new GatewayWebSocketServer({
     logger,
     eventBus,
+    sessionManager,
+    deviceRegistry,
     maxMessageSizeBytes: cfg.websocket.max_message_size_bytes,
     pingIntervalSeconds: cfg.websocket.ping_interval_seconds,
   });
@@ -152,7 +156,20 @@ function startServer(deps = {}) {
 }
 
 if (require.main === module) {
-  startServer();
+  const { app } = startServer();
+  const logger = app.locals.logger;
+  process.on('unhandledRejection', (reason) => {
+    logger.error('Unhandled promise rejection', {
+      error: reason && reason.message ? reason.message : String(reason),
+      stack: reason && reason.stack ? reason.stack : undefined,
+    });
+  });
+  process.on('uncaughtException', (err) => {
+    logger.error('Uncaught exception', {
+      error: err && err.message ? err.message : String(err),
+      stack: err && err.stack ? err.stack : undefined,
+    });
+  });
 }
 
 module.exports = {

@@ -1,6 +1,6 @@
 {
   "_warning": "DEVELOPMENT-ONLY STORAGE: Ed25519 private keys are stored in plaintext JSON. Use OS keystore/HSM in production.",
-  "nextSequence": 5,
+  "nextSequence": 6,
   "devices": {
     "SENSOR_002": {
       "deviceId": "SENSOR_002",
@@ -11,9 +11,9 @@
       "createdAt": "2026-12-27T07:25:40.285Z",
       "registered": true,
       "authenticated": true,
-      "sessionId": null,
-      "suite": null,
-      "expiresAt": null
+      "sessionId": "KRS-2D49926B",
+      "suite": "KAIROS-HYBRID-01",
+      "expiresAt": "2026-12-27T13:54:24.760Z"
     },
     "SENSOR_003": {
       "deviceId": "SENSOR_003",
@@ -24,9 +24,9 @@
       "createdAt": "2026-12-27T07:26:09.637Z",
       "registered": true,
       "authenticated": true,
-      "sessionId": "KRS-C2A8DA2C",
+      "sessionId": "KRS-DE3AF6EF",
       "suite": "KAIROS-HYBRID-01",
-      "expiresAt": "2026-12-27T07:37:42.255Z"
+      "expiresAt": "2026-12-27T13:53:19.259Z"
     },
     "SENSOR_004": {
       "deviceId": "SENSOR_004",
@@ -37,9 +37,22 @@
       "createdAt": "2026-12-27T07:38:43.336Z",
       "registered": true,
       "authenticated": true,
-      "sessionId": "KRS-E16DDA55",
+      "sessionId": "KRS-69619D4A",
       "suite": "KAIROS-HYBRID-01",
-      "expiresAt": "2026-12-27T07:44:59.827Z"
+      "expiresAt": "2026-12-27T08:08:12.995Z"
+    },
+    "PRINTER_001": {
+      "deviceId": "PRINTER_001",
+      "name": "Printer",
+      "type": "printer",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAnpmE4HIOVuSVQMQDnjlnjSe+55vrXa0SyB84/lgBB+g=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEII68WzW2jBIdsNkGRXrtKsBHGd3XEhI1cnyXazM2f+F5\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T10:46:07.742Z",
+      "registered": true,
+      "authenticated": true,
+      "sessionId": "KRS-D6B91963",
+      "suite": "KAIROS-HYBRID-01",
+      "expiresAt": "2026-12-27T13:53:36.414Z"
     }
   }
 }
