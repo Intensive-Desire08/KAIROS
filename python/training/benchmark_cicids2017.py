@@ -15,7 +15,7 @@ Design principles:
   - Leaves python/models/ completely untouched (live 12-feature Gateway models
     are preserved).
   - Saves:
-      * python/reports/models/{6f,9f}/{isolation_forest.pkl,xgboost_model.pkl,scaler.pkl}
+      * python/reports/models/{6f,9f}/{isolation_forest.pkl,xgboost_model.ubj,scaler.pkl}
       * python/reports/predictions.csv
       * python/reports/results_summary.json
       * python/reports/cicids2017_benchmark.json
@@ -682,10 +682,10 @@ def run_feature_set_experiment(
     exp_models_dir = MODELS_OUT_DIR / short_tag
     exp_models_dir.mkdir(parents=True, exist_ok=True)
     if_path = exp_models_dir / "isolation_forest.pkl"
-    xgb_path = exp_models_dir / "xgboost_model.pkl"
+    xgb_path = exp_models_dir / "xgboost_model.ubj"
     scaler_path = exp_models_dir / "scaler.pkl"
     joblib.dump(if_model, if_path)
-    joblib.dump(xgb_model, xgb_path)
+    xgb_model.save_model(str(xgb_path))
     joblib.dump(scaler, scaler_path)
     sizes_mb = {
         "isolation_forest_mb": round(if_path.stat().st_size / (1024 * 1024), 4),

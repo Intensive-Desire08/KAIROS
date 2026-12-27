@@ -136,6 +136,9 @@ def view_model_status():
     
     print(f"  Model Loaded    : {'YES' if model_state.model_loaded else 'NO'}")
     print(f"  XGBoost Loaded  : {'YES' if model_state.xgb_loaded else 'NO'}")
+    print(f"  Detection Mode  : {model_state.detection_mode}")
+    if model_state.environment_warnings:
+        print(f"  Env Warnings    : {'; '.join(model_state.environment_warnings)}")
     if model_state.load_error:
         print(f"  Load Error      : {model_state.load_error}")
     if not model_state.model_loaded:

@@ -118,11 +118,20 @@ async def lifespan(app: FastAPI):
         log_event(
             "info",
             "model_loaded",
-            message="Isolation Forest and scaler loaded successfully",
+            message="Model initialization complete",
+            detection_mode=model_module.model_state.detection_mode,
+            components=model_module.model_state.components,
             xgboost_loaded=model_module.model_state.xgb_loaded,
+            environment_warnings=model_module.model_state.environment_warnings,
             feature_count=len(FEATURE_ORDER),
             feature_schema_version=model_module.model_state.metadata.get("feature_schema_version", FEATURE_SCHEMA_VERSION),
         )
+        if model_module.model_state.environment_warnings:
+            log_event(
+                "warning",
+                "environment_version_mismatch",
+                message="; ".join(model_module.model_state.environment_warnings),
+            )
         if model_module.model_state.load_error:
             log_event("warning", "model_load_warning", message=str(model_module.model_state.load_error))
     else:
@@ -147,6 +156,9 @@ def health_check():
         version=APP_VERSION,
         model_loaded=model_module.model_state.model_loaded,
         xgboost_loaded=model_module.model_state.xgb_loaded,
+        detection_mode=model_module.model_state.detection_mode,
+        components=model_module.model_state.components,
+        environment_warnings=model_module.model_state.environment_warnings or None,
         feature_count=len(FEATURE_ORDER),
         feature_schema_version=model_module.model_state.metadata.get("feature_schema_version", FEATURE_SCHEMA_VERSION),
         model_version=model_module.model_state.metadata.get("version"),

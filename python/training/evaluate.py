@@ -351,7 +351,7 @@ def build_two_tier_report(
         artifact_sizes = {
             "isolation_forest_mb": _file_size_mb(models_dir / "isolation_forest.pkl"),
             "scaler_mb": _file_size_mb(models_dir / "scaler.pkl"),
-            "xgboost_model_mb": _file_size_mb(models_dir / "xgboost_model.pkl"),
+            "xgboost_model_mb": _file_size_mb(models_dir / "xgboost_model.ubj"),
         }
 
     return {

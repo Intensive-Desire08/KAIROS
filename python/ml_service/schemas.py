@@ -69,6 +69,9 @@ class HealthResponse(BaseModel):
     version: str
     model_loaded: bool
     xgboost_loaded: bool = False
+    detection_mode: Optional[str] = None
+    components: Optional[dict] = None
+    environment_warnings: Optional[list[str]] = None
     feature_count: Optional[int] = None
     feature_schema_version: Optional[str] = None
     model_version: Optional[str] = None

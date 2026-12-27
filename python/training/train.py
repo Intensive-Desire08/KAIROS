@@ -37,7 +37,7 @@ from ml_service.constants import (  # noqa: E402
     MODEL_VERSION,
     XGB_CLASSES,
 )
-from ml_service.model import load_calibration  # noqa: E402
+from ml_service.model import get_runtime_environment, load_calibration  # noqa: E402
 from training.data_loader import (  # noqa: E402
     generate_synthetic_attacks,
     generate_synthetic_benign,
@@ -142,12 +142,16 @@ def save_model(
     models_dir: Path = MODELS_DIR,
     xgb_model=None,
 ) -> None:
-    """Persist Isolation Forest, scaler, optional XGBoost model, and metadata.json."""
+    """Persist Isolation Forest, scaler, optional XGBoost model (UBJSON), and metadata.json."""
     models_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, models_dir / "isolation_forest.pkl")
     joblib.dump(scaler, models_dir / "scaler.pkl")
     if xgb_model is not None:
-        joblib.dump(xgb_model, models_dir / "xgboost_model.pkl")
+        xgb_ubj = models_dir / "xgboost_model.ubj"
+        xgb_model.save_model(str(xgb_ubj))
+        legacy_xgb_pkl = models_dir / "xgboost_model.pkl"
+        if legacy_xgb_pkl.exists():
+            legacy_xgb_pkl.unlink()
     with open(models_dir / "metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
     print(f"[train] Saved model artifacts and metadata to {models_dir}")
@@ -330,6 +334,7 @@ def run_training(
             "mode": "centralized_v1",
             "federated_learning": "v3_future_possibility",
         },
+        "training_environment": get_runtime_environment(),
         "parameters": MODEL_PARAMS,
         "models": {
             "isolation_forest": {
@@ -338,7 +343,8 @@ def run_training(
                 "metrics": if_metrics,
             },
             "xgboost": {
-                "file": "xgboost_model.pkl" if xgb_model is not None else None,
+                "file": "xgboost_model.ubj" if xgb_model is not None else None,
+                "format": "ubjson" if xgb_model is not None else None,
                 "trained": xgb_model is not None,
                 "classes": list(XGB_CLASSES),
                 "parameters": XGB_PARAMS if xgb_model is not None else None,

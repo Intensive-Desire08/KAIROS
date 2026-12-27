@@ -22,7 +22,54 @@ if TYPE_CHECKING:
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
 MODEL_PATH = MODELS_DIR / "isolation_forest.pkl"
 SCALER_PATH = MODELS_DIR / "scaler.pkl"
-XGB_MODEL_PATH = MODELS_DIR / "xgboost_model.pkl"
+XGB_MODEL_PATH = MODELS_DIR / "xgboost_model.ubj"
+
+
+def get_runtime_environment() -> dict:
+    """Return installed library versions for compatibility checks against metadata.json."""
+    import platform
+    import sys
+
+    def _ver(mod_name: str) -> Optional[str]:
+        try:
+            return getattr(__import__(mod_name), "__version__", None)
+        except Exception:
+            return None
+
+    return {
+        "python": platform.python_version(),
+        "platform": sys.platform,
+        "scikit_learn": _ver("sklearn"),
+        "xgboost": _ver("xgboost"),
+        "numpy": _ver("numpy"),
+        "scipy": _ver("scipy"),
+        "joblib": _ver("joblib"),
+        "pandas": _ver("pandas"),
+    }
+
+
+def _check_environment_compatibility(metadata: dict) -> list[str]:
+    """Compare metadata.json training_environment against runtime library versions."""
+    trained_env = metadata.get("training_environment")
+    if not isinstance(trained_env, dict):
+        return []
+    runtime_env = get_runtime_environment()
+    warnings: list[str] = []
+    for key in ("scikit_learn", "numpy", "xgboost", "joblib"):
+        expected = trained_env.get(key)
+        actual = runtime_env.get(key)
+        if expected and actual and str(expected) != str(actual):
+            warnings.append(f"{key}: trained={expected}, runtime={actual}")
+    return warnings
+
+
+def _load_xgboost_model(xgb_path: Path):
+    """Load an XGBClassifier from native cross-platform UBJSON (.ubj) format."""
+    from xgboost import XGBClassifier
+
+    clf = XGBClassifier()
+    clf.load_model(str(xgb_path))
+    return clf
 
 
 class ModelState:
@@ -36,7 +83,23 @@ class ModelState:
         self.metadata: dict = {}
         self.model_loaded: bool = False
         self.xgb_loaded: bool = False
+        self.environment_warnings: list[str] = []
         self.load_error: Optional[str] = None
+
+    @property
+    def components(self) -> dict:
+        return {
+            "isolation_forest": self.model is not None,
+            "scaler": self.scaler is not None,
+            "xgboost": self.xgb_loaded,
+            "rules": self.model_loaded,
+        }
+
+    @property
+    def detection_mode(self) -> str:
+        if not self.model_loaded:
+            return "unavailable"
+        return "if_xgb_rules" if self.xgb_loaded else "if_rules_only"
 
     def load(
         self,
@@ -53,6 +116,7 @@ class ModelState:
         self.metadata = {}
         self.model_loaded = False
         self.xgb_loaded = False
+        self.environment_warnings = []
         self.load_error = None
 
         try:
@@ -78,6 +142,7 @@ class ModelState:
                         f"service expects {FEATURE_ORDER}"
                     )
 
+                self.environment_warnings = _check_environment_compatibility(metadata)
                 load_calibration(metadata)
 
             self.model = loaded_model
@@ -85,12 +150,17 @@ class ModelState:
             self.metadata = metadata
             self.model_loaded = True
 
-            # Load optional supervised XGBoost hybrid classifier (Section 4.1 / 4.7)
-            xgb_path = xgb_model_path if xgb_model_path is not None else model_path.parent / "xgboost_model.pkl"
+            # Load optional supervised XGBoost hybrid classifier from native UBJSON (Section 4.1 / 4.7)
+            xgb_path = xgb_model_path if xgb_model_path is not None else model_path.parent / "xgboost_model.ubj"
             if xgb_path.is_file():
                 try:
-                    loaded_xgb = joblib.load(xgb_path)
+                    loaded_xgb = _load_xgboost_model(xgb_path)
                     xgb_features = getattr(loaded_xgb, "n_features_in_", None)
+                    if xgb_features is None:
+                        try:
+                            xgb_features = loaded_xgb.get_booster().num_features()
+                        except Exception:
+                            xgb_features = None
                     if xgb_features is not None and xgb_features != len(FEATURE_ORDER):
                         raise ValueError(
                             f"XGBoost feature count mismatch: expected {len(FEATURE_ORDER)}, got {xgb_features}"
@@ -104,6 +174,11 @@ class ModelState:
                     self.xgb_model = None
                     self.xgb_loaded = False
                     self.load_error = f"XGBoost load warning (running IF + rules): {xgb_exc}"
+            elif self.environment_warnings:
+                self.load_error = (
+                    "Runtime environment differs from training_environment: "
+                    + "; ".join(self.environment_warnings)
+                )
         except FileNotFoundError as exc:
             self.model_loaded = False
             self.load_error = f"Model file not found: {exc}"
