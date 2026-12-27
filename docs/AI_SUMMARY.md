@@ -230,7 +230,7 @@ Session cleanup runs every 60 seconds to remove expired sessions (default max li
 
 ### Traffic Monitoring and Feature Extraction
 
-For each message transiting the gateway, it extracts an 8-dimensional feature vector from network flow metadata (not payload content) and forwards it to the ML service. The feature extraction pipeline produces the exact feature schema consumed by the ML model (see Section F).
+For each message transiting the gateway, it extracts a **12-dimensional feature vector** from network flow metadata (not payload content) and forwards it to the ML service. The feature extraction pipeline produces the exact feature schema consumed by the ML model (see Section F).
 
 ### ML Service Integration
 
@@ -255,11 +255,11 @@ The ML Threat Detection Service is a stateless FastAPI microservice running on P
 
 ### Dataset
 
-The model targets the **CIC-IDS 2017** (Canadian Institute for Cybersecurity Intrusion Detection System 2017) dataset as its primary training corpus. The training pipeline filters to benign traffic only for unsupervised model fitting. Since the full CIC-IDS 2017 dataset requires external download, the training script also includes a synthetic benign traffic generator (`generate_synthetic_benign()`) for development. The shipped pre-trained model was trained on 40,000 synthetic benign samples (80/20 train/validation split, `random_state=42`).
+The model targets the **CIC-IDS 2017** (Canadian Institute for Cybersecurity Intrusion Detection System 2017) dataset as its primary training corpus. The training pipeline filters to benign traffic only for unsupervised Isolation Forest fitting and uses labeled traffic for the supervised XGBoost hybrid classifier (`BENIGN`, `DOS`, `BRUTE_FORCE`, `PORT_SCAN`). Since the full CIC-IDS 2017 dataset requires external download, the training script also includes synthetic benign and attack traffic generators (`generate_synthetic_benign()`, `generate_synthetic_attacks()`) for development. The shipped pre-trained V2.0.0 artifacts (`synthetic-dev-v2`) were trained on 40,000 synthetic benign samples and 9,600 synthetic attack samples (strict 80/20 split performed before fitting `StandardScaler` or models, `random_state=42`) and validated on 10,000 benign + 2,400 attack held-out samples.
 
 ### Feature Schema
 
-The ML model operates on an 8-dimensional feature vector:
+The ML models operate on a **12-dimensional feature vector** (schema version `2.0.0`), expanded from the original 8 features by adding four entropy/spread/ratio features:
 
 | Feature | Type | Description |
 |---------|------|-------------|
@@ -271,8 +271,12 @@ The ML model operates on an 8-dimensional feature vector:
 | `failed_logins` | int ≥ 0 | Failed authentication attempts in the session |
 | `session_duration` | float ≥ 0 | Session duration in seconds |
 | `total_packets` | int ≥ 0 | Total packet count in the session |
+| `packet_size_entropy` | float [0, 8] | Shannon entropy of packet sizes (bits) |
+| `port_spread_count` | int [0, 65535] | Count of distinct ports observed in the session |
+| `bidirectional_byte_ratio` | float ≥ 0 | Ratio of outbound to inbound bytes |
+| `packet_iat_entropy` | float [0, 8] | Shannon entropy of packet inter-arrival times (bits) |
 
-The gateway sends raw (unnormalized) features. The ML service applies a pre-fitted `StandardScaler` before passing the vector to the model. The canonical feature order is strictly fixed in `constants.FEATURE_ORDER`.
+The gateway sends raw (unnormalized) features. The ML service applies a pre-fitted `StandardScaler` before passing the vector to the models. The canonical feature order is strictly fixed in `constants.FEATURE_ORDER` and verified against `scaler.n_features_in_` and `metadata.json["features"]` at startup.
 
 ### Model Architecture: Isolation Forest
 
@@ -294,7 +298,7 @@ The raw Isolation Forest `score_samples()` output clusters in a narrow negative 
 threat_score = clip((score_median − raw_score) / (score_median − score_p01), 0.0, 1.0)
 ```
 
-Where `score_median` and `score_p01` are computed from benign training data at training time and stored in `metadata.json`. For the shipped model: `score_median = −0.4287`, `score_p01 = −0.6850`. This mapping produces `threat_score ≈ 0` for typical benign traffic and `threat_score → 1.0` for maximally anomalous traffic.
+Where `score_median` and `score_p01` are computed from benign training data at training time and stored in `metadata.json`. For the shipped V2.0.0 12-feature model: `score_median = −0.4325`, `score_p01 = −0.6302`. This mapping produces `threat_score ≈ 0` for typical benign traffic and `threat_score → 1.0` for maximally anomalous traffic.
 
 **Confidence** is computed analogously as the absolute distance of `raw_score` from `score_median`, normalized by the same spread. Confidence is used by the DTRE's confidence-gating logic to modulate the `block_ip` action.
 
@@ -323,32 +327,43 @@ Complementing the unsupervised Isolation Forest, a deterministic rule-based laye
 
 Labels are only applied if `threat_score > activation_threshold` (default 0.50) to prevent false labels from triggering attack-specific DTRE actions on borderline flows.
 
-### XGBoost / Hybrid Architecture
+### XGBoost / Hybrid Architecture (V1)
 
-The ML architecture documentation identifies **XGBoost** as the supervised component of an extended hybrid detection architecture. In this hybrid design:
+Per the Consolidated Change & Implementation Specification, **XGBoost** is implemented and retrained alongside Isolation Forest in V1 on the expanded 12-feature vector (`python/models/xgboost_model.pkl`):
 
-- The Isolation Forest handles unsupervised anomaly detection for zero-day threats (no labeled attack data needed).
-- XGBoost provides supervised classification for known labeled attack types using the CIC-IDS 2017 full labeled dataset (labels: DOS, BRUTE_FORCE, PORT_SCAN, BOTNET, BENIGN).
-- XGBoost parameters: `n_estimators=100, max_depth=6, learning_rate=0.1, objective='multi:softprob'`.
-- Logic: If XGBoost confidence > 0.5 → use XGBoost label; otherwise fall back to rule-based labeling.
-- Combined threat score: `max(isolation_score, xgboost_confidence)` when XGBoost is highly confident (> 0.8).
-- The protocol encoding constant in `constants.py` explicitly states: `# must stay consistent with Gateway + XGBoost (Section 4.7)`.
+- Isolation Forest handles unsupervised anomaly detection for zero-day threats (benign-only training).
+- XGBoost provides supervised classification for known attack classes (`BENIGN`, `DOS`, `BRUTE_FORCE`, `PORT_SCAN`; `n_estimators=100, max_depth=6, learning_rate=0.1, objective='multi:softprob'`).
+- Override logic (`ml_service/model.py :: combine_hybrid_prediction()`):
+  - If XGBoost confidence > 0.5 and class is `"BENIGN"` → suppress label to `None`.
+  - If XGBoost confidence > 0.5 and class is an attack with `threat_score >= 0.25` → use XGBoost label; if confidence > 0.8 → `threat_score = max(threat_score, xgb_prob)`.
+  - If XGBoost confidence <= 0.5 (or XGBoost artifact is absent) → fall back to rule-based labeling.
+- The protocol encoding constant in `constants.py` remains consistent across Gateway, Isolation Forest, and XGBoost.
 
-Both models operate on the same 8-feature vector, ensuring the feature pipeline serves both unsupervised and supervised detection layers without modification.
+Both models share the exact same 12-feature vector and benign-fitted `StandardScaler`.
 
-### Inference Performance
+### Centralized V1 Architecture vs. Federated Learning (V3 Possibility)
 
-Model inference time is measured per request. With the pre-trained model on synthetic data, inference time is approximately 2 ms per request, suitable for inline gateway operation.
+V1 retains a **centralized ML inference architecture**: the gateway forwards each feature vector to the single local ML service (`127.0.0.1:5000`). **Federated learning** (multi-instance synchronized models, aggregation servers, distributed training) is explicitly deferred as a **V3 future possibility only** and is not implemented in V1.
+
+### Two-Tier Evaluation & Measured V2.0.0 Results (Synthetic Dev)
+
+Per Section 4.4 of the change specification, `training/train.py` writes a two-tier evaluation report to `python/models/metadata.json`:
+
+- **Tier 1 (Within-KAIROS, `synthetic-dev-v2` held-out 10,000 benign / 2,400 attack):**
+  - Isolation Forest (8f → 12f ablation on identical splits): FPR `4.49% → 3.85%` (`-0.64 pp`), detection rate `60.08% → 83.21%` (`+23.13 pp`), ROC-AUC `0.9446 → 0.9799`, PR-AUC `0.7977 → 0.9143`; median latency `3.49 ms` (P95 `3.74 ms`, P99 `4.01 ms`), size `1.47 MB`.
+  - XGBoost (12f): accuracy `100.0%`, macro-F1 `1.0000`, FPR `0.00%`; median latency `0.06 ms`, size `0.31 MB`. *(Caveat: synthetic dev classes are cleanly separated — retrain and reevaluate on real CIC-IDS2017 / TON_IoT before making external performance claims.)*
+  - Hybrid (IF + XGBoost + rules, 12f): FPR `3.85%`, detection rate `100.0%`, ROC-AUC `0.9994`, PR-AUC `0.9937`, benign non-null label rate `0.00%`; median latency `3.66 ms` (P95 `3.74 ms`, P99 `3.97 ms`), total artifacts `~1.78 MB`.
+- **Tier 2 (Qualified external anchors):** Contextual references only (TRE, Elhajj SECRYPT 2026; CIC-IDS2017 benchmark literature) with explicit caveats on dataset, hardware class, environment, and methodology differences — no unsupported direct numerical comparisons.
 
 ### Performance Targets (per technical specification)
 
-- False positive rate on benign validation data: < 5% (achieved: 4.49% on training set)
-- Anomaly detection rate on synthetic attack traffic: > 90%
+- False positive rate on benign validation data: < 5% (achieved: `3.85%` on 12f held-out synthetic validation)
+- Anomaly detection rate on synthetic attack traffic: > 90% (`83.21%` IF-only; `100.0%` hybrid IF + XGBoost)
 - Attack label precision targets: DOS > 0.90, BRUTE_FORCE > 0.85, PORT_SCAN > 0.80
 - ML service throughput: > 100 requests/second
-- ML service inference latency: < 10 ms per request (achieved: ~2 ms)
+- ML service inference latency: < 10 ms per request (achieved: `3.49 ms` IF median, `3.66 ms` hybrid median)
 - ML service memory footprint: < 200 MB
-- Trained model artifact size: < 20 MB
+- Trained model artifact size: < 20 MB (achieved: `1.78 MB` combined IF + scaler + XGBoost)
 - DTRE decision latency (policy evaluation): < 1 ms
 - DTRE memory footprint: < 50 MB
 
