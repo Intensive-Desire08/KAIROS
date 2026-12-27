@@ -104,3 +104,77 @@ def test_label_activation_threshold_suppresses_label_below_0_5():
 def test_label_activation_threshold_allows_label_above_0_5():
     result = model_module.apply_label_activation_threshold("DOS", threat_score=0.6)
     assert result == "DOS"
+
+
+# --- Hybrid IF + XGBoost combination rules (Section 4.7) ---
+
+def test_combine_hybrid_falls_back_to_rules_when_xgb_missing():
+    ts, conf, lbl = model_module.combine_hybrid_prediction(
+        threat_score=0.65, if_confidence=0.70, rule_label="DOS", xgb_class=None, xgb_prob=0.0
+    )
+    assert ts == 0.65
+    assert conf == 0.70
+    assert lbl == "DOS"
+
+
+def test_combine_hybrid_uses_xgb_label_when_confident():
+    ts, conf, lbl = model_module.combine_hybrid_prediction(
+        threat_score=0.55, if_confidence=0.40, rule_label=None, xgb_class="PORT_SCAN", xgb_prob=0.72
+    )
+    assert ts == 0.55
+    assert conf == 0.72
+    assert lbl == "PORT_SCAN"
+
+
+def test_combine_hybrid_overrides_score_when_xgb_high_confidence_attack():
+    ts, conf, lbl = model_module.combine_hybrid_prediction(
+        threat_score=0.40, if_confidence=0.35, rule_label=None, xgb_class="BRUTE_FORCE", xgb_prob=0.92
+    )
+    assert ts == pytest.approx(0.92)
+    assert conf == pytest.approx(0.92)
+    assert lbl == "BRUTE_FORCE"
+
+
+def test_combine_hybrid_benign_override_suppresses_false_positive_label():
+    ts, conf, lbl = model_module.combine_hybrid_prediction(
+        threat_score=0.62, if_confidence=0.55, rule_label="PORT_SCAN", xgb_class="BENIGN", xgb_prob=0.88
+    )
+    assert ts == 0.62
+    assert conf == 0.88
+    assert lbl is None
+
+
+def test_combine_hybrid_low_threat_score_suppresses_mid_confidence_xgb_label():
+    ts, conf, lbl = model_module.combine_hybrid_prediction(
+        threat_score=0.10, if_confidence=0.10, rule_label=None, xgb_class="DOS", xgb_prob=0.65
+    )
+    assert lbl is None
+
+
+def test_combine_hybrid_low_confidence_xgb_falls_back_to_rules():
+    ts, conf, lbl = model_module.combine_hybrid_prediction(
+        threat_score=0.70, if_confidence=0.68, rule_label="DOS", xgb_class="PORT_SCAN", xgb_prob=0.40
+    )
+    assert ts == 0.70
+    assert conf == 0.68
+    assert lbl == "DOS"
+
+
+def test_model_state_rejects_mismatched_metadata_schema(tmp_path):
+    import json
+    import joblib
+    from sklearn.ensemble import IsolationForest
+    from sklearn.preprocessing import StandardScaler
+    import numpy as np
+
+    X = np.random.default_rng(0).normal(size=(20, 12))
+    scaler = StandardScaler().fit(X)
+    iso = IsolationForest(n_estimators=5, random_state=0).fit(scaler.transform(X))
+    joblib.dump(iso, tmp_path / "isolation_forest.pkl")
+    joblib.dump(scaler, tmp_path / "scaler.pkl")
+    (tmp_path / "metadata.json").write_text(json.dumps({"features": ["data_length"] * 8}))
+
+    state = model_module.ModelState()
+    state.load(tmp_path / "isolation_forest.pkl", tmp_path / "scaler.pkl")
+    assert state.model_loaded is False
+    assert "mismatch" in (state.load_error or "").lower()

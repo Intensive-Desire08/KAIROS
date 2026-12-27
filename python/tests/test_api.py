@@ -35,6 +35,12 @@ VALID_PAYLOAD = {
         "avg_packet_size": 256,
         "destination_diversity": 1,
         "failed_logins": 0,
+        "session_duration": 120.0,
+        "total_packets": 126,
+        "packet_size_entropy": 3.2,
+        "port_spread_count": 2,
+        "bidirectional_byte_ratio": 1.0,
+        "packet_iat_entropy": 2.5,
     },
 }
 
@@ -45,6 +51,9 @@ def test_health_check_reports_model_status(client):
     body = resp.json()
     assert "status" in body
     assert "model_loaded" in body
+    assert body["feature_count"] == 12
+    assert "xgboost_loaded" in body
+    assert "feature_schema_version" in body
 
 
 def test_analyze_valid_request_returns_expected_shape(client):

@@ -36,7 +36,32 @@ def test_threat_features_valid():
     assert features.failed_logins == 0
     assert features.session_duration == 0.0
     assert features.total_packets == 0
+    assert features.packet_size_entropy == 0.0
+    assert features.port_spread_count == 0
+    assert features.bidirectional_byte_ratio == 1.0
+    assert features.packet_iat_entropy == 0.0
     assert features.timestamp is None
+
+
+def test_threat_features_with_v1_expanded_features():
+    features = ThreatFeatures(
+        data_length=128,
+        protocol="tcp",
+        packet_rate=25.0,
+        avg_packet_size=256.0,
+        destination_diversity=3,
+        failed_logins=1,
+        session_duration=90.0,
+        total_packets=225,
+        packet_size_entropy=3.4,
+        port_spread_count=4,
+        bidirectional_byte_ratio=1.25,
+        packet_iat_entropy=2.6,
+    )
+    assert features.packet_size_entropy == 3.4
+    assert features.port_spread_count == 4
+    assert features.bidirectional_byte_ratio == 1.25
+    assert features.packet_iat_entropy == 2.6
 
 
 def test_threat_features_with_session_metrics():
@@ -93,6 +118,13 @@ def test_threat_features_invalid_protocol():
         {"failed_logins": -1},
         {"session_duration": -1.0},
         {"total_packets": -1},
+        {"packet_size_entropy": -0.1},
+        {"packet_size_entropy": 8.1},
+        {"port_spread_count": -1},
+        {"port_spread_count": 65536},
+        {"bidirectional_byte_ratio": -0.5},
+        {"packet_iat_entropy": -0.1},
+        {"packet_iat_entropy": 8.1},
     ],
 )
 def test_threat_features_range_validation(invalid_kwargs):

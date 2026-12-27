@@ -62,10 +62,35 @@ def test_build_feature_vector_with_session_metrics():
         failed_logins=0,
         session_duration=45.5,
         total_packets=120,
+        packet_size_entropy=3.1,
+        port_spread_count=7,
+        bidirectional_byte_ratio=2.5,
+        packet_iat_entropy=2.2,
     )
     vector = build_feature_vector(features)
+    assert len(FEATURE_ORDER) == 12
     assert vector[0][FEATURE_ORDER.index("session_duration")] == 45.5
     assert vector[0][FEATURE_ORDER.index("total_packets")] == 120.0
+    assert vector[0][FEATURE_ORDER.index("packet_size_entropy")] == 3.1
+    assert vector[0][FEATURE_ORDER.index("port_spread_count")] == 7.0
+    assert vector[0][FEATURE_ORDER.index("bidirectional_byte_ratio")] == 2.5
+    assert vector[0][FEATURE_ORDER.index("packet_iat_entropy")] == 2.2
+
+
+def test_build_feature_vector_v1_defaults():
+    features = DummyFeatures(
+        data_length=50,
+        protocol="websocket",
+        packet_rate=2.0,
+        avg_packet_size=64.0,
+        destination_diversity=1,
+        failed_logins=0,
+    )
+    vector = build_feature_vector(features)
+    assert vector[0][FEATURE_ORDER.index("packet_size_entropy")] == 0.0
+    assert vector[0][FEATURE_ORDER.index("port_spread_count")] == 0.0
+    assert vector[0][FEATURE_ORDER.index("bidirectional_byte_ratio")] == 1.0
+    assert vector[0][FEATURE_ORDER.index("packet_iat_entropy")] == 0.0
 
 
 class DummyScaler:
@@ -83,3 +108,15 @@ def test_normalize_features_applies_scaler():
     vector = np.ones((1, len(FEATURE_ORDER)))
     result = normalize_features(vector, DummyScaler())
     assert np.allclose(result, vector * 2)
+
+
+def test_normalize_features_scaler_n_features_mismatch():
+    class MismatchedScaler:
+        n_features_in_ = 8
+
+        def transform(self, X):
+            return X
+
+    vector = np.ones((1, len(FEATURE_ORDER)))
+    with pytest.raises(ValueError, match="Scaler feature dimension mismatch"):
+        normalize_features(vector, MismatchedScaler())
