@@ -1,7 +1,7 @@
 {
   "version": "2.0.0",
   "feature_schema_version": "2.0.0",
-  "trained_at": "2026-12-27T15:09:51Z",
+  "trained_at": "2026-12-27T16:04:56Z",
   "dataset": "synthetic-dev-v2",
   "real_labeled_attacks": false,
   "features": [
@@ -21,6 +21,16 @@
   "architecture": {
     "mode": "centralized_v1",
     "federated_learning": "v3_future_possibility"
+  },
+  "training_environment": {
+    "python": "3.13.7",
+    "platform": "darwin",
+    "scikit_learn": "1.10.0",
+    "xgboost": "3.5.0",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "joblib": "1.6.0",
+    "pandas": "3.1.2"
   },
   "parameters": {
     "n_estimators": 100,
@@ -60,15 +70,16 @@
         },
         "passes_fpr_target": true,
         "latency": {
-          "median_ms": 3.45,
-          "p95_ms": 3.6057,
-          "p99_ms": 3.7841,
+          "median_ms": 3.4842,
+          "p95_ms": 3.5691,
+          "p99_ms": 3.8777,
           "n_runs": 200
         }
       }
     },
     "xgboost": {
-      "file": "xgboost_model.pkl",
+      "file": "xgboost_model.ubj",
+      "format": "ubjson",
       "trained": true,
       "classes": [
         "BENIGN",
@@ -153,9 +164,9 @@
           ]
         },
         "latency": {
-          "median_ms": 0.0596,
-          "p95_ms": 0.0618,
-          "p99_ms": 0.0634,
+          "median_ms": 0.0607,
+          "p95_ms": 0.0633,
+          "p99_ms": 0.0653,
           "n_runs": 200
         }
       }
@@ -196,9 +207,9 @@
         },
         "passes_fpr_target": true,
         "latency": {
-          "median_ms": 3.45,
-          "p95_ms": 3.6057,
-          "p99_ms": 3.7841,
+          "median_ms": 3.4842,
+          "p95_ms": 3.5691,
+          "p99_ms": 3.8777,
           "n_runs": 200
         }
       },
@@ -269,9 +280,9 @@
           ]
         },
         "latency": {
-          "median_ms": 0.0596,
-          "p95_ms": 0.0618,
-          "p99_ms": 0.0634,
+          "median_ms": 0.0607,
+          "p95_ms": 0.0633,
+          "p99_ms": 0.0653,
           "n_runs": 200
         }
       },
@@ -288,16 +299,16 @@
           "PORT_SCAN": 1.0
         },
         "latency": {
-          "median_ms": 3.6314,
-          "p95_ms": 3.6696,
-          "p99_ms": 3.9396,
+          "median_ms": 3.6466,
+          "p95_ms": 3.6828,
+          "p99_ms": 3.9326,
           "n_runs": 200
         }
       },
       "artifact_sizes_mb": {
         "isolation_forest_mb": 1.4713,
         "scaler_mb": 0.0008,
-        "xgboost_model_mb": 0.3065
+        "xgboost_model_mb": 0.2966
       },
       "feature_ablation_8_vs_12": {
         "isolation_forest_8f": {
