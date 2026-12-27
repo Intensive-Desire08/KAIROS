@@ -38,10 +38,13 @@ const badge = {
   info: `${C.cyan}[INFO]${C.reset}`,
 };
 
+const { EventEmitter } = require('events');
+
 class DeviceStore {
   constructor(filePath = STORE_PATH) {
     this.filePath = filePath;
     this.devices = new Map();
+    this.nextSequence = 1;
     this._load();
   }
 
@@ -52,22 +55,53 @@ class DeviceStore {
       for (const [id, rec] of Object.entries(raw.devices || {})) {
         this.devices.set(id, rec);
       }
+      if (Number.isInteger(raw.nextSequence) && raw.nextSequence > 0) {
+        this.nextSequence = raw.nextSequence;
+      }
+      this._syncSequence();
     } catch (_err) {
       // ignore corrupt file
     }
+  }
+
+  _syncSequence() {
+    for (const id of this.devices.keys()) {
+      const m = /^SENSOR_(\d+)$/.exec(id);
+      if (m) {
+        const n = Number(m[1]);
+        if (n >= this.nextSequence) this.nextSequence = n + 1;
+      }
+    }
+  }
+
+  _allocateId() {
+    this._syncSequence();
+    let candidate;
+    do {
+      candidate = `SENSOR_${String(this.nextSequence).padStart(3, '0')}`;
+      this.nextSequence += 1;
+    } while (this.devices.has(candidate));
+    return candidate;
   }
 
   _save() {
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
     fs.writeFileSync(
       this.filePath,
-      JSON.stringify({ devices: Object.fromEntries(this.devices.entries()) }, null, 2),
+      JSON.stringify({
+        _warning: 'DEVELOPMENT-ONLY STORAGE: Ed25519 private keys are stored in plaintext JSON. Use OS keystore/HSM in production.',
+        nextSequence: this.nextSequence,
+        devices: Object.fromEntries(this.devices.entries()),
+      }, null, 2),
       'utf8'
     );
   }
 
   create(name, type = 'sensor', customId = null) {
-    const id = customId || `SENSOR_${String(this.devices.size + 1).padStart(3, '0')}`;
+    const id = customId || this._allocateId();
+    if (this.devices.has(id)) {
+      throw new Error(`Device ID '${id}' already exists`);
+    }
     const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', {
       publicKeyEncoding: { type: 'spki', format: 'pem' },
       privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
@@ -86,8 +120,23 @@ class DeviceStore {
       expiresAt: null,
     };
     this.devices.set(id, record);
+    this._syncSequence();
     this._save();
     return record;
+  }
+
+  rename(id, newName) {
+    const rec = this.devices.get(id);
+    if (!rec) return null;
+    rec.name = String(newName || '').trim() || rec.deviceId;
+    this._save();
+    return rec;
+  }
+
+  delete(id) {
+    const existed = this.devices.delete(id);
+    if (existed) this._save();
+    return existed;
   }
 
   get(id) {
@@ -107,8 +156,9 @@ class DeviceStore {
   }
 }
 
-class VirtualIoTSimulator {
+class VirtualIoTSimulator extends EventEmitter {
   constructor(options = {}) {
+    super();
     this.host = options.host || DEFAULT_GATEWAY_HOST;
     this.port = options.port || DEFAULT_GATEWAY_PORT;
     this.store = options.store || new DeviceStore(options.storePath || STORE_PATH);
@@ -116,6 +166,17 @@ class VirtualIoTSimulator {
     this.history = [];
     this.events = [];
     this.inbox = new Map(); // deviceId -> Array<msg>
+  }
+
+  deleteDevice(deviceId) {
+    this.disconnect(deviceId);
+    this.inbox.delete(deviceId);
+    this.history = this.history.filter((h) => h.deviceId !== deviceId);
+    const deleted = this.store.delete(deviceId);
+    if (deleted) {
+      this._logEvent('DEVICE_DELETED_LOCAL', deviceId, { gatewayUntouched: true });
+    }
+    return deleted;
   }
 
   get baseUrl() {
@@ -135,6 +196,7 @@ class VirtualIoTSimulator {
     };
     this.events.push(entry);
     if (this.events.length > 300) this.events.shift();
+    this.emit('event', entry);
     return entry;
   }
 
@@ -341,48 +403,35 @@ async function runCli() {
     return selectedId;
   };
 
-  try {
-    while (true) {
-      const online = await sim.checkGatewayHealth();
-      console.log(`${C.bright}
+  const printHeader = async () => {
+    const online = await sim.checkGatewayHealth();
+    console.log(`${C.bright}
 ========================================================
          KAIROS -- VIRTUAL IoT DEVICE SIMULATOR
 ========================================================${C.reset}
  Gateway Address : ${sim.host}:${sim.port}
  Connection      : ${online ? badge.online : badge.offline}
- Selected Device : ${selectedId || '(none)'}
+ Selected Device : ${selectedId || '(none)'}`);
+  };
 
+  const menuDevices = async () => {
+    while (true) {
+      await printHeader();
+      console.log(`
  DEVICE MANAGEMENT
- [1]  Create New Virtual Device
- [2]  View All Virtual Devices
- [3]  Select / Manage Device
- [4]  Register Device with Gateway
- [5]  Authenticate Device (Ed25519 Challenge-Response)
- [6]  Establish Secure Session
-
- COMMUNICATION
- [7]  Connect Device via WebSocket
- [8]  Send Message
- [9]  Receive / Inspect Messages
- [10] Disconnect Device
- [11] View Message History
-
- SIMULATION
- [12] Multi-Device Communication Setup (3 devices)
- [13] Simulate Malicious Device
- [14] Simulate Invalid Authentication
- [15] Simulate Invalid / Expired Session
- [16] Generate Continuous Telemetry (5 msgs)
-
- MONITORING
- [17] Live Device Event Monitor
- [18] Device and Session Status
-
- [0]  Exit
+ [1] Create New Virtual Device
+ [2] View All Virtual Devices
+ [3] Select Active Device
+ [4] Device Details
+ [5] Rename Virtual Device
+ [6] Delete Virtual Device
+ [7] Register Device with Gateway
+ [8] Authenticate Device (Ed25519 Challenge-Response)
+ [9] Establish Secure Session
+ [0] Back to Main Menu
 `);
-      const ch = await ask('Enter choice > ');
-
-      if (ch === '0') break;
+      const ch = await ask('Device choice > ');
+      if (ch === '0') return;
       try {
         if (ch === '1') {
           const id = (await ask('Device ID (blank=auto): ')) || null;
@@ -390,13 +439,19 @@ async function runCli() {
           const type = (await ask('Device Type [sensor]: ')) || 'sensor';
           const rec = sim.store.create(name, type, id);
           selectedId = rec.deviceId;
-          console.log(`${badge.ok} Created ${rec.deviceId} with persistent Ed25519 identity (private key hidden).`);
+          console.log(`${badge.ok} Created ${rec.deviceId} ("${rec.name}") with persistent Ed25519 identity.`);
         } else if (ch === '2') {
           const list = sim.store.list();
           if (list.length === 0) console.log('No devices yet.');
-          for (const d of list) {
-            const wsUp = sim.sockets.has(d.deviceId) ? 'WS:UP' : 'WS:DOWN';
-            console.log(`  ${d.deviceId.padEnd(12)} | ${d.type.padEnd(10)} | reg=${d.registered} | auth=${d.authenticated} | ${wsUp} | sid=${d.sessionId || '-'}`);
+          else {
+            console.log('DEVICE ID    NAME                      TYPE        REG  AUTH WS    SESSION');
+            console.log('-'.repeat(80));
+            for (const d of list) {
+              const wsUp = sim.sockets.has(d.deviceId) ? 'UP' : 'DOWN';
+              console.log(
+                `${d.deviceId.padEnd(12)} ${String(d.name || d.deviceId).slice(0, 24).padEnd(25)} ${String(d.type).slice(0, 10).padEnd(11)} ${(d.registered ? 'YES' : 'NO').padEnd(4)} ${(d.authenticated ? 'YES' : 'NO').padEnd(4)} ${wsUp.padEnd(5)} ${d.sessionId || '-'}`
+              );
+            }
           }
         } else if (ch === '3') {
           const id = await ask('Enter Device ID to select: ');
@@ -406,19 +461,63 @@ async function runCli() {
           } else console.log(`${badge.warn} Device not found.`);
         } else if (ch === '4') {
           const id = await ensureSelected();
+          const dev = id && sim.store.get(id);
+          if (!dev) console.log(`${badge.warn} Device not found.`);
+          else {
+            console.log(`  DEVICE ID    : ${dev.deviceId}`);
+            console.log(`  NAME         : ${dev.name}`);
+            console.log(`  TYPE         : ${dev.type}`);
+            console.log(`  CREATED      : ${dev.createdAt}`);
+            console.log(`  REGISTERED   : ${dev.registered ? 'YES' : 'NO'}`);
+            console.log(`  AUTHENTICATED: ${dev.authenticated ? 'YES' : 'NO'}`);
+            console.log(`  WEBSOCKET    : ${sim.sockets.has(id) ? 'UP' : 'DOWN'}`);
+            console.log(`  SESSION ID   : ${dev.sessionId || 'none'}`);
+            console.log(`  SUITE        : ${dev.suite || 'none'}`);
+            console.log(`  KEY STORAGE  : [PRIVATE KEY HIDDEN] (dev-only JSON store)`);
+          }
+        } else if (ch === '5') {
+          const id = await ensureSelected();
+          if (!id) console.log(`${badge.warn} No device selected.`);
+          else {
+            const newName = await ask(`New name for ${id}: `);
+            const updated = sim.store.rename(id, newName);
+            console.log(updated ? `${badge.ok} Renamed ${id} -> "${updated.name}" (identity preserved).` : `${badge.warn} Device not found.`);
+          }
+        } else if (ch === '6') {
+          const id = (await ask(`Device ID to delete [${selectedId || ''}]: `)) || selectedId;
+          const dev = id && sim.store.get(id);
+          if (!dev) console.log(`${badge.warn} Device not found.`);
+          else {
+            console.log(`\n  DEVICE ID : ${dev.deviceId}`);
+            console.log(`  NAME      : ${dev.name}`);
+            console.log(`  TYPE      : ${dev.type}`);
+            console.log(`  WEBSOCKET : ${sim.sockets.has(id) ? 'UP' : 'DOWN'}`);
+            console.log(`${badge.warn} WARNING: Local Ed25519 cryptographic identity will be PERMANENTLY deleted.`);
+            console.log(`${badge.info} Gateway registration is NOT removed automatically.`);
+            const confirm = await ask('Type YES to confirm local deletion: ');
+            if (confirm === 'YES') {
+              sim.deleteDevice(id);
+              if (selectedId === id) selectedId = null;
+              console.log(`${badge.ok} Deleted ${id} from local simulator store.`);
+            } else {
+              console.log(`${badge.info} Deletion cancelled.`);
+            }
+          }
+        } else if (ch === '7') {
+          const id = await ensureSelected();
           if (!id) console.log(`${badge.warn} Create a device first.`);
           else {
             const r = await sim.registerDevice(id);
             console.log(r.ok ? `${badge.ok} Registered ${id} (req=${r.data.requestId})` : `${badge.fail} ${r.data.error || r.status}`);
           }
-        } else if (ch === '5') {
+        } else if (ch === '8') {
           const id = await ensureSelected();
           if (!id) console.log(`${badge.warn} Create a device first.`);
           else {
             const r = await sim.authenticateDevice(id);
             console.log(r.ok ? `${badge.ok} Authenticated ${id} (challenge=${r.data.challengeId})` : `${badge.fail} ${r.data.reason || r.data.error}`);
           }
-        } else if (ch === '6') {
+        } else if (ch === '9') {
           const src = await ensureSelected();
           if (!src) console.log(`${badge.warn} Create a device first.`);
           else {
@@ -426,14 +525,39 @@ async function runCli() {
             const r = await sim.establishSession(src, dst);
             console.log(r.ok ? `${badge.ok} Session ${r.data.sessionId} (${r.data.suite}) expires ${r.data.expiresAt}` : `${badge.fail} ${r.data.error}`);
           }
-        } else if (ch === '7') {
+        } else {
+          console.log(`${badge.warn} Invalid choice.`);
+        }
+      } catch (err) {
+        console.log(`${badge.fail} ${err.message}`);
+      }
+      await pause();
+    }
+  };
+
+  const menuCommunication = async () => {
+    while (true) {
+      await printHeader();
+      console.log(`
+ COMMUNICATION
+ [1] Connect Device via WebSocket
+ [2] Send Message
+ [3] Receive / Inspect Messages
+ [4] Disconnect Device
+ [5] View Message History
+ [0] Back to Main Menu
+`);
+      const ch = await ask('Comm choice > ');
+      if (ch === '0') return;
+      try {
+        if (ch === '1') {
           const id = await ensureSelected();
           if (!id) console.log(`${badge.warn} Create a device first.`);
           else {
             await sim.connectWebSocket(id);
             console.log(`${badge.ok} ${id} connected via WebSocket.`);
           }
-        } else if (ch === '8') {
+        } else if (ch === '2') {
           const src = await ensureSelected();
           if (!src) console.log(`${badge.warn} Create a device first.`);
           else {
@@ -442,21 +566,46 @@ async function runCli() {
             const env = sim.sendMessage(src, dst, msg);
             console.log(`${badge.ok} Sent ${env.message_id} (session=${env.session_id}) -> ${dst}`);
           }
-        } else if (ch === '9') {
+        } else if (ch === '3') {
           const id = await ensureSelected();
           const msgs = (id && sim.inbox.get(id)) || [];
           if (msgs.length === 0) console.log('No incoming messages.');
           for (const m of msgs) {
             console.log(`  [IN] from=${m.source_device} msg=${m.message_id} payload="${m.payload}"`);
           }
-        } else if (ch === '10') {
+        } else if (ch === '4') {
           const id = await ensureSelected();
           console.log(id && sim.disconnect(id) ? `${badge.ok} Disconnected ${id}` : `${badge.warn} Not connected.`);
-        } else if (ch === '11') {
+        } else if (ch === '5') {
           for (const h of sim.history.slice(-20)) {
             console.log(`  [${h.direction}] ${h.deviceId} ${h.message_id || ''} "${h.payload || ''}"`);
           }
-        } else if (ch === '12') {
+        } else {
+          console.log(`${badge.warn} Invalid choice.`);
+        }
+      } catch (err) {
+        console.log(`${badge.fail} ${err.message}`);
+      }
+      await pause();
+    }
+  };
+
+  const menuSimulation = async () => {
+    while (true) {
+      await printHeader();
+      console.log(`
+ SIMULATION
+ [1] Multi-Device Communication Setup (3 devices)
+ [2] Simulate Malicious Device
+ [3] Simulate Invalid Authentication
+ [4] Simulate Invalid / Expired Session
+ [5] Generate Continuous Telemetry (5 msgs)
+ [0] Back to Main Menu
+`);
+      const ch = await ask('Simulation choice > ');
+      if (ch === '0') return;
+      try {
+        if (ch === '1') {
           const ids = ['SENSOR_001', 'SENSOR_002', 'SENSOR_003'];
           for (const id of ids) {
             if (!sim.store.get(id)) sim.store.create(id, 'sensor', id);
@@ -466,27 +615,27 @@ async function runCli() {
           }
           await sim.establishSession('SENSOR_001', 'SENSOR_002');
           console.log(`${badge.ok} SENSOR_001, SENSOR_002, SENSOR_003 registered, authenticated, and connected!`);
-        } else if (ch === '13') {
+        } else if (ch === '2') {
           const id = await ensureSelected();
           if (id) {
             const ws = sim.sockets.get(id);
             if (ws) ws.send('{malformed-json');
             console.log(`${badge.warn} Sent malformed JSON payload from ${id}.`);
           }
-        } else if (ch === '14') {
+        } else if (ch === '3') {
           const id = await ensureSelected();
           if (!id) console.log(`${badge.warn} Create a device first.`);
           else {
             const r = await sim.authenticateDevice(id, { tamperSignature: true });
             console.log(!r.ok ? `${badge.ok} Gateway rejected invalid signature (${r.data.reason})` : `${badge.fail} Should have failed!`);
           }
-        } else if (ch === '15') {
+        } else if (ch === '4') {
           const id = await ensureSelected();
           if (id && sim.sockets.has(id)) {
             sim.sendMessage(id, 'SENSOR_002', 'invalid-session-probe', { sessionId: 'KRS-INVALID' });
             console.log(`${badge.info} Sent message with invalid session ID KRS-INVALID.`);
           } else console.log(`${badge.warn} Connect a device first.`);
-        } else if (ch === '16') {
+        } else if (ch === '5') {
           const id = await ensureSelected();
           if (id && sim.sockets.has(id)) {
             const dst = (await ask('Destination [SENSOR_002]: ')) || 'SENSOR_002';
@@ -496,14 +645,6 @@ async function runCli() {
               await new Promise((r) => setTimeout(r, 150));
             }
           } else console.log(`${badge.warn} Connect a device first.`);
-        } else if (ch === '17') {
-          for (const e of sim.events.slice(-20)) {
-            console.log(`  [${e.timestamp.slice(11, 23)}] ${e.event} device=${e.deviceId || '-'} ${JSON.stringify(e.details)}`);
-          }
-        } else if (ch === '18') {
-          for (const d of sim.store.list()) {
-            console.log(`  ${d.deviceId}: reg=${d.registered} auth=${d.authenticated} ws=${sim.sockets.has(d.deviceId)} session=${d.sessionId || 'none'}`);
-          }
         } else {
           console.log(`${badge.warn} Invalid choice.`);
         }
@@ -511,6 +652,64 @@ async function runCli() {
         console.log(`${badge.fail} ${err.message}`);
       }
       await pause();
+    }
+  };
+
+  const menuMonitoring = async () => {
+    while (true) {
+      await printHeader();
+      console.log(`
+ MONITORING & STATUS
+ [1] Live Device Event Monitor
+ [2] Device and Session Status
+ [0] Back to Main Menu
+`);
+      const ch = await ask('Monitoring choice > ');
+      if (ch === '0') return;
+      if (ch === '1') {
+        console.log(`${badge.info} Live Device Event Monitor active. Press Enter to return.\n`);
+        for (const e of sim.events.slice(-10)) {
+          console.log(`  [${e.timestamp.slice(11, 23)}] ${e.event} device=${e.deviceId || '-'} ${JSON.stringify(e.details)}`);
+        }
+        await new Promise((resolve) => {
+          const onEvt = (e) => {
+            console.log(`  [${e.timestamp.slice(11, 23)}] ${e.event} device=${e.deviceId || '-'} ${JSON.stringify(e.details)}`);
+          };
+          sim.on('event', onEvt);
+          process.stdin.once('data', () => {
+            sim.off('event', onEvt);
+            resolve();
+          });
+        });
+      } else if (ch === '2') {
+        for (const d of sim.store.list()) {
+          console.log(`  ${d.deviceId} (${d.name}): type=${d.type} reg=${d.registered} auth=${d.authenticated} ws=${sim.sockets.has(d.deviceId) ? 'UP' : 'DOWN'} session=${d.sessionId || 'none'}`);
+        }
+      } else {
+        console.log(`${badge.warn} Invalid choice.`);
+      }
+      await pause();
+    }
+  };
+
+  try {
+    while (true) {
+      await printHeader();
+      console.log(`
+ [1] Device Management   (create, list, rename, delete, register, auth, session)
+ [2] Communication       (connect WS, send, inbox, disconnect, history)
+ [3] Simulation          (multi-device, malicious, invalid auth/session, telemetry)
+ [4] Monitoring & Status (live event monitor, device & session status)
+
+ [0] Exit
+`);
+      const ch = await ask('Enter choice > ');
+      if (ch === '0') break;
+      if (ch === '1') await menuDevices();
+      else if (ch === '2') await menuCommunication();
+      else if (ch === '3') await menuSimulation();
+      else if (ch === '4') await menuMonitoring();
+      else console.log(`${badge.warn} Invalid choice. Enter 0-4.`);
     }
   } finally {
     sim.disconnectAll();

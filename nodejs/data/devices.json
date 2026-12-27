@@ -1,3 +1,34 @@
 {
-  "devices": {}
+  "devices": {
+    "SENSOR_003": {
+      "deviceId": "SENSOR_003",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAFNIrblVizC0PIYxcqLPIyfKGDnqfXROCeLBtOoWDE/k=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Hall Temperature Sensor",
+        "role": "sensor"
+      },
+      "registeredAt": "2026-12-27T07:28:31.446Z",
+      "lastSeen": "2026-12-27T07:31:28.911Z"
+    },
+    "SENSOR_002": {
+      "deviceId": "SENSOR_002",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAyMZm/2M5+lnnReLBmgzMLVs+hnvXVL4l4/ltMhvT9fw=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Hall Humidity Sensor",
+        "role": "sensor"
+      },
+      "registeredAt": "2026-12-27T07:30:31.707Z",
+      "lastSeen": "2026-12-27T07:31:14.139Z"
+    },
+    "SENSOR_004": {
+      "deviceId": "SENSOR_004",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA4+wkocq3WqOVe2KzuzFrRUgeXl0kCFVBbqYaYwcfe38=\n-----END PUBLIC KEY-----\n",
+      "metadata": {
+        "name": "Kitchen Fire Sensor",
+        "role": "sensor"
+      },
+      "registeredAt": "2026-12-27T07:38:51.648Z",
+      "lastSeen": "2026-12-27T07:39:47.681Z"
+    }
+  }
 }

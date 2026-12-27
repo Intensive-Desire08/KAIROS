@@ -1,0 +1,45 @@
+{
+  "_warning": "DEVELOPMENT-ONLY STORAGE: Ed25519 private keys are stored in plaintext JSON. Use OS keystore/HSM in production.",
+  "nextSequence": 5,
+  "devices": {
+    "SENSOR_002": {
+      "deviceId": "SENSOR_002",
+      "name": "Hall Humidity Sensor",
+      "type": "sensor",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAyMZm/2M5+lnnReLBmgzMLVs+hnvXVL4l4/ltMhvT9fw=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIPLIow+dkwheFl2zX9rDMRPBtd2gh74yksXDPehRZZAY\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T07:25:40.285Z",
+      "registered": true,
+      "authenticated": true,
+      "sessionId": null,
+      "suite": null,
+      "expiresAt": null
+    },
+    "SENSOR_003": {
+      "deviceId": "SENSOR_003",
+      "name": "Hall Temperature Sensor",
+      "type": "sensor",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAFNIrblVizC0PIYxcqLPIyfKGDnqfXROCeLBtOoWDE/k=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIBbtLdVi0XiHzV/u1lHAo438g6qfcGFw1ujOn/GZctcf\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T07:26:09.637Z",
+      "registered": true,
+      "authenticated": true,
+      "sessionId": "KRS-C2A8DA2C",
+      "suite": "KAIROS-HYBRID-01",
+      "expiresAt": "2026-12-27T07:37:42.255Z"
+    },
+    "SENSOR_004": {
+      "deviceId": "SENSOR_004",
+      "name": "Kitchen Fire Sensor",
+      "type": "sensor",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA4+wkocq3WqOVe2KzuzFrRUgeXl0kCFVBbqYaYwcfe38=\n-----END PUBLIC KEY-----\n",
+      "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAKWv6HHRSyO/bmzQC50oA+GCPr4c5ZTucotyQafVPkL\n-----END PRIVATE KEY-----\n",
+      "createdAt": "2026-12-27T07:38:43.336Z",
+      "registered": true,
+      "authenticated": true,
+      "sessionId": "KRS-E16DDA55",
+      "suite": "KAIROS-HYBRID-01",
+      "expiresAt": "2026-12-27T07:44:59.827Z"
+    }
+  }
+}
