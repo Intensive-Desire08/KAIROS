@@ -136,6 +136,10 @@ def view_model_status():
     
     print(f"  Model Loaded    : {'YES' if model_state.model_loaded else 'NO'}")
     print(f"  XGBoost Loaded  : {'YES' if model_state.xgb_loaded else 'NO'}")
+    if model_state.load_error:
+        print(f"  Load Error      : {model_state.load_error}")
+    if not model_state.model_loaded:
+        print("  Hint            : Run `pip install --upgrade -r python/requirements.txt` or choose [6] to retrain locally.")
     if model_state.model_loaded:
         m = model_state.model
         print(f"  Algorithm       : {type(m).__name__}" + (" + XGBClassifier" if model_state.xgb_loaded else ""))
