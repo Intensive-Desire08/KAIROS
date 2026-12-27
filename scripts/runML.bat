@@ -15,14 +15,20 @@ IF EXIST "python\.venv\Scripts\python.exe" (
     SET PYTHON_EXEC=python
 )
 
-REM Auto-sync dependencies from python\requirements.txt only if imports or model load fail
-%PYTHON_EXEC% -c "import sys, fastapi, uvicorn, sklearn, xgboost, pandas, numpy, joblib, pydantic, loguru; sys.path.insert(0,'python'); from ml_service.model import model_state; model_state.load(); sys.exit(0 if (model_state.model_loaded and model_state.xgb_loaded) else 1)" >nul 2>&1
+REM Only install dependencies from python\requirements.txt if a required package is missing
+%PYTHON_EXEC% -c "import fastapi, uvicorn, sklearn, xgboost, pandas, numpy, joblib, pydantic, loguru" >nul 2>&1
 IF ERRORLEVEL 1 (
-    echo [Info] Installing/updating ML dependencies from python\requirements.txt...
-    %PYTHON_EXEC% -m pip install --upgrade -r python\requirements.txt
+    echo [Info] Missing ML dependencies. Installing from python\requirements.txt...
+    %PYTHON_EXEC% -m pip install -r python\requirements.txt
     IF ERRORLEVEL 1 (
-        echo [Warn] Could not install/update dependencies. Check internet connection or run option [6] in the CLI to retrain locally.
+        echo [Warn] Could not install dependencies. Check internet connection.
     )
+)
+
+REM Check model load without looping pip install; surface exact error if it fails
+%PYTHON_EXEC% -c "import sys; sys.path.insert(0,'python'); from ml_service.model import model_state; model_state.load(); ok = model_state.model_loaded and model_state.xgb_loaded; print('[Warn] Model load issue:', model_state.load_error) if not ok else None; sys.exit(0 if ok else 1)"
+IF ERRORLEVEL 1 (
+    echo [Hint] Models failed to load cleanly. Use option [6] in the CLI to retrain for this environment.
 )
 
 REM Start ML FastAPI service on :5000 if not already listening

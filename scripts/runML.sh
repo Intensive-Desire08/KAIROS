@@ -17,11 +17,16 @@ else
     PYTHON_EXEC="python3"
 fi
 
-# Auto-sync dependencies from python/requirements.txt only if imports or model load fail
-if ! "$PYTHON_EXEC" -c "import sys, fastapi, uvicorn, sklearn, xgboost, pandas, numpy, joblib, pydantic, loguru; sys.path.insert(0,'python'); from ml_service.model import model_state; model_state.load(); sys.exit(0 if (model_state.model_loaded and model_state.xgb_loaded) else 1)" >/dev/null 2>&1; then
-    echo "[Info] Installing/updating ML dependencies from python/requirements.txt..."
-    "$PYTHON_EXEC" -m pip install --upgrade -r python/requirements.txt || \
-        echo "[Warn] Could not install/update dependencies. Check internet connection or run option [6] in the CLI to retrain locally."
+# Only install dependencies from python/requirements.txt if a required package is missing
+if ! "$PYTHON_EXEC" -c "import fastapi, uvicorn, sklearn, xgboost, pandas, numpy, joblib, pydantic, loguru" >/dev/null 2>&1; then
+    echo "[Info] Missing ML dependencies. Installing from python/requirements.txt..."
+    "$PYTHON_EXEC" -m pip install -r python/requirements.txt || \
+        echo "[Warn] Could not install dependencies. Check internet connection."
+fi
+
+# Check model load without looping pip install; surface exact error if it fails
+if ! "$PYTHON_EXEC" -c "import sys; sys.path.insert(0,'python'); from ml_service.model import model_state; model_state.load(); ok = model_state.model_loaded and model_state.xgb_loaded; print('[Warn] Model load issue:', model_state.load_error) if not ok else None; sys.exit(0 if ok else 1)"; then
+    echo "[Hint] Models failed to load cleanly. Use option [6] in the CLI to retrain for this environment."
 fi
 
 "$PYTHON_EXEC" python/ml_menu.py
