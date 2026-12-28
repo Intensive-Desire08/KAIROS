@@ -51,6 +51,27 @@ back to uncalibrated defaults and threat scores will be meaningless.
 - **V3 (future possibility only):** Federated learning across multiple independent
   sites; not implemented in V1.
 
+## Two-Track Evaluation Strategy (Option A)
+
+KAIROS deliberately separates its live 12-feature Gateway models from its external
+9-feature CIC-IDS2017 benchmark so no missing features are fabricated or imputed:
+
+| Track | Location | Features | Data | Purpose |
+|---|---|---|---|---|
+| **Live Gateway models** | `python/models/` | 12 (`FEATURE_ORDER`) | Dev: `synthetic-dev-v2`; target: captured Gateway 12f traffic (`scripts/capture_gateway_features.js` or real §3.6 runs) | Serve live Gateway `:5000` inference (`IF + XGBoost + rules`) |
+| **Real-world benchmark** | `python/reports/` | 9 (zero imputation) | UNB CIC-IDS2017 `TrafficLabelling` (2.83M flows) | Reproducible external evaluation & 6f-vs-9f ablation (`results_summary.json`) |
+
+To capture a labeled 12-feature CSV through the real Node.js `FeatureExtractor`
+(no plaintext logged) and train into a separate output directory before promoting:
+
+```bash
+node scripts/capture_gateway_features.js --scale 2
+cd python
+.venv/bin/python training/train.py \
+  --data ./data/captured/gateway_12f_dataset.csv \
+  --out ./models_candidate
+```
+
 ## Evaluation caveats
 
 The shipped `metadata.json` contains **Tier 1 (within-KAIROS)** metrics measured on
