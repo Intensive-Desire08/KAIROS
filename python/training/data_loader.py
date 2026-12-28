@@ -32,45 +32,96 @@ def load_csv(path: str) -> pd.DataFrame:
 
 def generate_synthetic_benign(n_samples: int = 50_000, seed: int = RNG_SEED) -> pd.DataFrame:
     """
-    Generate synthetic "benign" network traffic consistent with the
-    feature schema (Section 4.4), for development/testing when
-    CIC-IDS2017 is not available locally.
+    Generate synthetic "benign" network traffic consistent with the 12-feature
+    schema (Section 4.4), for development/testing when real traffic is not
+    available locally.
 
-    Distributions are chosen to resemble normal, low-volume session
-    traffic: modest packet rates, low failed logins, low destination
-    diversity, and a mix of protocols.
+    Mixes three realistic benign IoT profiles so normal low-entropy keepalives,
+    repeated short messages (e.g. "Hello"), one-way telemetry, and early-session
+    packets are not falsely scored as high-severity anomalies:
+      - 65% standard varied bidirectional session traffic
+      - 20% periodic keepalives / repeated short messages (low entropy, small payload)
+      - 15% early-session / short-burst legitimate traffic (2-12 packets)
     """
     rng = np.random.default_rng(seed)
 
-    data_length = rng.normal(loc=300, scale=120, size=n_samples).clip(1, 2000)
-    protocol_encoded = rng.choice([0, 1, 2, 3], size=n_samples, p=[0.55, 0.30, 0.10, 0.05])
-    packet_rate = rng.gamma(shape=2.0, scale=8.0, size=n_samples).clip(0, 300)
-    avg_packet_size = rng.normal(loc=256, scale=80, size=n_samples).clip(1, 1500)
-    destination_diversity = rng.poisson(lam=1.5, size=n_samples).clip(0, 15)
-    failed_logins = rng.poisson(lam=0.1, size=n_samples).clip(0, 5)
-    session_duration = rng.exponential(scale=180, size=n_samples).clip(0, 3600)
-    total_packets = (packet_rate * session_duration / 10).clip(0, 100_000)
-    packet_size_entropy = rng.normal(loc=3.2, scale=0.6, size=n_samples).clip(0.0, 8.0)
-    port_spread_count = rng.poisson(lam=2.0, size=n_samples).clip(0, 65535)
-    bidirectional_byte_ratio = rng.lognormal(mean=0.0, sigma=0.4, size=n_samples).clip(0.0, 100.0)
-    packet_iat_entropy = rng.normal(loc=2.5, scale=0.5, size=n_samples).clip(0.0, 8.0)
+    n_std = int(round(n_samples * 0.65))
+    n_keep = int(round(n_samples * 0.20))
+    n_early = n_samples - n_std - n_keep
 
-    df = pd.DataFrame(
+    # Profile A: standard varied bidirectional session traffic
+    std_rate = rng.gamma(shape=2.0, scale=8.0, size=n_std).clip(0, 300)
+    std_dur = rng.exponential(scale=180, size=n_std).clip(0, 3600)
+    std_df = pd.DataFrame(
         {
-            "data_length": data_length,
-            "protocol_encoded": protocol_encoded,
-            "packet_rate": packet_rate,
-            "avg_packet_size": avg_packet_size,
-            "destination_diversity": destination_diversity,
-            "failed_logins": failed_logins,
-            "session_duration": session_duration,
-            "total_packets": total_packets,
-            "packet_size_entropy": packet_size_entropy,
-            "port_spread_count": port_spread_count,
-            "bidirectional_byte_ratio": bidirectional_byte_ratio,
-            "packet_iat_entropy": packet_iat_entropy,
+            "data_length": rng.normal(loc=300, scale=120, size=n_std).clip(1, 2000),
+            "protocol_encoded": rng.choice([0, 1, 2, 3], size=n_std, p=[0.55, 0.30, 0.10, 0.05]),
+            "packet_rate": std_rate,
+            "avg_packet_size": rng.normal(loc=256, scale=80, size=n_std).clip(1, 1500),
+            "destination_diversity": rng.poisson(lam=1.5, size=n_std).clip(0, 15),
+            "failed_logins": rng.poisson(lam=0.1, size=n_std).clip(0, 5),
+            "session_duration": std_dur,
+            "total_packets": (std_rate * std_dur / 10).clip(0, 100_000),
+            "packet_size_entropy": rng.normal(loc=3.2, scale=0.6, size=n_std).clip(0.0, 8.0),
+            "port_spread_count": rng.poisson(lam=2.0, size=n_std).clip(0, 65535),
+            "bidirectional_byte_ratio": rng.lognormal(mean=0.0, sigma=0.4, size=n_std).clip(0.0, 100.0),
+            "packet_iat_entropy": rng.normal(loc=2.5, scale=0.5, size=n_std).clip(0.0, 8.0),
         }
     )
+
+    # Profile B: periodic keepalives / repeated short messages (e.g. "Hello", sensor ticks)
+    keep_rate = rng.uniform(0.05, 15.0, size=n_keep)
+    keep_dur = rng.uniform(0.5, 600.0, size=n_keep)
+    keep_size = rng.uniform(1, 220, size=n_keep)
+    keep_one_way = rng.random(n_keep) < 0.55
+    keep_bidir = np.where(keep_one_way, 0.0, rng.uniform(0.2, 2.0, size=n_keep))
+    keep_size_ent = np.where(rng.random(n_keep) < 0.45, 0.0, rng.uniform(0.0, 1.5, size=n_keep))
+    keep_iat_ent = np.where(rng.random(n_keep) < 0.45, 0.0, rng.uniform(0.0, 1.2, size=n_keep))
+    keep_df = pd.DataFrame(
+        {
+            "data_length": keep_size,
+            "protocol_encoded": rng.choice([0, 1, 2], size=n_keep, p=[0.75, 0.20, 0.05]),
+            "packet_rate": keep_rate,
+            "avg_packet_size": keep_size + rng.normal(0, 5, size=n_keep).clip(-keep_size + 1, 50),
+            "destination_diversity": rng.choice([1, 2], size=n_keep, p=[0.90, 0.10]),
+            "failed_logins": np.zeros(n_keep, dtype=np.float64),
+            "session_duration": keep_dur,
+            "total_packets": np.maximum(2, np.round(keep_rate * keep_dur)).clip(2, 5000),
+            "packet_size_entropy": keep_size_ent,
+            "port_spread_count": rng.choice([0, 1, 2], size=n_keep, p=[0.40, 0.50, 0.10]),
+            "bidirectional_byte_ratio": keep_bidir,
+            "packet_iat_entropy": keep_iat_ent,
+        }
+    )
+
+    # Profile C: early-session / short-burst legitimate traffic (low packet count)
+    early_pkts = rng.integers(2, 16, size=n_early).astype(np.float64)
+    early_dur = rng.uniform(0.2, 30.0, size=n_early)
+    early_rate = (early_pkts / early_dur).clip(0.05, 25.0)
+    early_size = rng.uniform(1, 380, size=n_early)
+    early_one_way = rng.random(n_early) < 0.50
+    early_bidir = np.where(early_one_way, 0.0, rng.uniform(0.3, 2.5, size=n_early))
+    early_size_ent = np.where(rng.random(n_early) < 0.35, 0.0, rng.uniform(0.0, 2.0, size=n_early))
+    early_iat_ent = np.where(rng.random(n_early) < 0.45, 0.0, rng.uniform(0.0, 1.5, size=n_early))
+    early_df = pd.DataFrame(
+        {
+            "data_length": early_size,
+            "protocol_encoded": rng.choice([0, 1, 2], size=n_early, p=[0.70, 0.25, 0.05]),
+            "packet_rate": early_rate,
+            "avg_packet_size": early_size,
+            "destination_diversity": rng.choice([1, 2, 3], size=n_early, p=[0.85, 0.12, 0.03]),
+            "failed_logins": np.zeros(n_early, dtype=np.float64),
+            "session_duration": early_dur,
+            "total_packets": early_pkts,
+            "packet_size_entropy": early_size_ent,
+            "port_spread_count": rng.choice([0, 1, 2, 3], size=n_early, p=[0.35, 0.45, 0.15, 0.05]),
+            "bidirectional_byte_ratio": early_bidir,
+            "packet_iat_entropy": early_iat_ent,
+        }
+    )
+
+    df = pd.concat([std_df, keep_df, early_df], ignore_index=True)
+    df = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)
     return df[FEATURE_ORDER]
 
 
