@@ -73,8 +73,13 @@ def generate_synthetic_benign(n_samples: int = 50_000, seed: int = RNG_SEED) -> 
     keep_rate = rng.uniform(0.05, 15.0, size=n_keep)
     keep_dur = rng.uniform(0.5, 600.0, size=n_keep)
     keep_size = rng.uniform(1, 220, size=n_keep)
-    keep_one_way = rng.random(n_keep) < 0.55
-    keep_bidir = np.where(keep_one_way, 0.0, rng.uniform(0.2, 2.0, size=n_keep))
+    keep_one_way_in = rng.random(n_keep) < 0.35
+    keep_one_way_out = (~keep_one_way_in) & (rng.random(n_keep) < 0.35)
+    keep_bidir = np.where(
+        keep_one_way_in,
+        0.0,
+        np.where(keep_one_way_out, np.minimum(keep_size * 2.0, 100.0), rng.uniform(0.2, 2.0, size=n_keep)),
+    )
     keep_size_ent = np.where(rng.random(n_keep) < 0.45, 0.0, rng.uniform(0.0, 1.5, size=n_keep))
     keep_iat_ent = np.where(rng.random(n_keep) < 0.45, 0.0, rng.uniform(0.0, 1.2, size=n_keep))
     keep_df = pd.DataFrame(
@@ -99,8 +104,13 @@ def generate_synthetic_benign(n_samples: int = 50_000, seed: int = RNG_SEED) -> 
     early_dur = rng.uniform(0.2, 30.0, size=n_early)
     early_rate = (early_pkts / early_dur).clip(0.05, 25.0)
     early_size = rng.uniform(1, 380, size=n_early)
-    early_one_way = rng.random(n_early) < 0.50
-    early_bidir = np.where(early_one_way, 0.0, rng.uniform(0.3, 2.5, size=n_early))
+    early_one_way_in = rng.random(n_early) < 0.35
+    early_one_way_out = (~early_one_way_in) & (rng.random(n_early) < 0.35)
+    early_bidir = np.where(
+        early_one_way_in,
+        0.0,
+        np.where(early_one_way_out, np.minimum(early_size * early_pkts, 100.0), rng.uniform(0.3, 2.5, size=n_early)),
+    )
     early_size_ent = np.where(rng.random(n_early) < 0.35, 0.0, rng.uniform(0.0, 2.0, size=n_early))
     early_iat_ent = np.where(rng.random(n_early) < 0.45, 0.0, rng.uniform(0.0, 1.5, size=n_early))
     early_df = pd.DataFrame(

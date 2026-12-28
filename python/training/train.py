@@ -54,14 +54,16 @@ from training.evaluate import (  # noqa: E402
 from training.preprocess import preprocess_labeled_pipeline, preprocess_pipeline  # noqa: E402
 
 MODEL_PARAMS = {
-    "n_estimators": 100,
+    "n_estimators": 200,
     "contamination": 0.01,
-    "max_samples": "auto",
+    "max_samples": 1024,
     "random_state": 42,
     "bootstrap": False,
     "n_jobs": -1,
     "warm_start": False,
 }
+
+DEFAULT_TARGET_FPR = 0.03
 
 XGB_PARAMS = {
     "n_estimators": 100,
@@ -118,20 +120,32 @@ def compute_score_calibration(
     scaler,
     benign_df: pd.DataFrame,
     feature_order: Sequence[str] = FEATURE_ORDER,
+    target_fpr: float = DEFAULT_TARGET_FPR,
 ) -> dict:
     """
-    Compute score calibration reference points from benign training data.
-    See ml_service/model.py: score_to_threat_score() for how these are used.
+    Compute quantile-calibrated score reference points from benign training data.
+
+    Sets `score_threshold_05` at the `target_fpr` percentile of benign raw scores
+    and derives `score_p01 = 2 * score_threshold_05 - score_median` so that
+    ml_service/model.py's linear mapping `(median - raw) / (median - score_p01)`
+    places `threat_score = 0.50` exactly at the target benign FPR quantile
+    without breaking backwards compatibility.
     """
     X = scaler.transform(benign_df[list(feature_order)].values)
     raw_scores = model.score_samples(X)
+    score_median = float(np.median(raw_scores))
+    score_threshold_05 = float(np.percentile(raw_scores, 100.0 * target_fpr))
+    # Guarantee a positive spread even on degenerate/constant distributions.
+    if score_median - score_threshold_05 <= 1e-9:
+        score_p01 = float(np.percentile(raw_scores, 0.05))
+    else:
+        score_p01 = 2.0 * score_threshold_05 - score_median
     return {
-        "score_median": float(np.median(raw_scores)),
-        # Use a more extreme percentile than the raw contamination rate
-        # as the calibration floor. This widens the normal->anomalous
-        # spread so held-out (out-of-sample) benign traffic doesn't drift
-        # past the mid-range threat_score thresholds as easily.
-        "score_p01": float(np.percentile(raw_scores, 0.05)),
+        "method": "benign_quantile_target",
+        "target_fpr": float(target_fpr),
+        "score_median": score_median,
+        "score_threshold_05": score_threshold_05,
+        "score_p01": float(score_p01),
     }
 
 
@@ -251,6 +265,7 @@ def run_training(
     out_dir: Path = MODELS_DIR,
     include_xgboost: bool = True,
     run_ablation: bool = True,
+    target_fpr: float = DEFAULT_TARGET_FPR,
 ) -> Tuple[dict, dict]:
     """
     Full V1 training & evaluation pipeline shared by CLI and ml_menu.py.
@@ -284,7 +299,9 @@ def run_training(
     )
 
     model, scaler = train_model(train_benign, MODEL_PARAMS, feature_order=FEATURE_ORDER)
-    score_calibration = compute_score_calibration(model, scaler, train_benign, feature_order=FEATURE_ORDER)
+    score_calibration = compute_score_calibration(
+        model, scaler, train_benign, feature_order=FEATURE_ORDER, target_fpr=target_fpr
+    )
     load_calibration({"score_calibration": score_calibration})
     print("[train] Isolation Forest (12 features) trained.")
 
@@ -396,6 +413,12 @@ def main():
     parser.add_argument("--out", type=str, default=str(MODELS_DIR), help="Output directory for model artifacts")
     parser.add_argument("--no-xgboost", action="store_true", help="Train Isolation Forest only")
     parser.add_argument("--no-ablation", action="store_true", help="Skip 8-vs-12 feature ablation comparison")
+    parser.add_argument(
+        "--target-fpr",
+        type=float,
+        default=DEFAULT_TARGET_FPR,
+        help="Target benign FPR quantile for IF threat_score=0.50 calibration (default: 0.03)",
+    )
     args = parser.parse_args()
 
     _, two_tier = run_training(
@@ -406,6 +429,7 @@ def main():
         out_dir=Path(args.out),
         include_xgboost=not args.no_xgboost,
         run_ablation=not args.no_ablation,
+        target_fpr=args.target_fpr,
     )
     print("[train] Two-tier evaluation summary:")
     print(json.dumps(two_tier, indent=2))
