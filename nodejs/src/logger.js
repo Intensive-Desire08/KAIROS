@@ -10,17 +10,76 @@ const LEVELS = {
   error: 40,
 };
 
-const REDACTED_KEYS = new Set(['plaintext', 'password', 'privateKey', 'private_key', 'secret']);
+// Canonicalized (lowercase, underscores/hyphens stripped) sensitive key names (C2-R4)
+const REDACTED_KEYS_NORM = new Set([
+  'plaintext',
+  'password',
+  'token',
+  'wstoken',
+  'resttoken',
+  'accesstoken',
+  'authorization',
+  'nonce',
+  'privatekey',
+  'secret',
+  'sharedsecret',
+  'sessionkey',
+  'ki2r',
+  'kr2i',
+  'kci2r',
+  'kcr2i',
+  'ivbase',
+  'credentials',
+  'signature',
+]);
+
+function _normalizeKey(key) {
+  return String(key).toLowerCase().replace(/[_-]/g, '');
+}
+
+function _sanitizeValue(value, seen) {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Buffer.isBuffer(value)) {
+    return `[Buffer:${value.length}B]`;
+  }
+  if (seen.has(value)) {
+    return '[Circular]';
+  }
+  seen.add(value);
+  if (value instanceof Error) {
+    const cleanErr = {
+      name: value.name || 'Error',
+      message: '[REDACTED]',
+    };
+    for (const [k, v] of Object.entries(value)) {
+      cleanErr[k] = REDACTED_KEYS_NORM.has(_normalizeKey(k))
+        ? '[REDACTED]'
+        : _sanitizeValue(v, seen);
+    }
+    return cleanErr;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => _sanitizeValue(item, seen));
+  }
+  // Never invoke arbitrary user-provided toJSON() during sanitization;
+  // copy only own enumerable data properties into a plain null-safe object.
+  const clean = {};
+  for (const [key, val] of Object.entries(value)) {
+    if (key === 'toJSON') continue;
+    clean[key] = REDACTED_KEYS_NORM.has(_normalizeKey(key))
+      ? '[REDACTED]'
+      : _sanitizeValue(val, seen);
+  }
+  return clean;
+}
 
 function sanitizeMeta(meta) {
   if (!meta || typeof meta !== 'object') {
     return undefined;
   }
-  const clean = {};
-  for (const [key, value] of Object.entries(meta)) {
-    clean[key] = REDACTED_KEYS.has(key) ? '[REDACTED]' : value;
-  }
-  return clean;
+  return _sanitizeValue(meta, new WeakSet());
 }
 
 class Logger {

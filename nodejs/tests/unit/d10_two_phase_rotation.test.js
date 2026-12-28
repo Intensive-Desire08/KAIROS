@@ -32,8 +32,8 @@ function makeTwoPhaseExecutor(opts = {}) {
       if (opts.onNotify) {
         return opts.onNotify(exec, id, msg);
       }
-      if (msg.type === 'key_rotate_prepare') {
-        exec.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
+      if (msg.type === 'key_rotate_trigger') {
+        exec.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok', key_fp: '0123456789abcdef' });
       } else if (msg.type === 'key_rotate_commit') {
         exec.handleCommitAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
       }
@@ -67,8 +67,9 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
     expect(sess.keyEpoch).toBe(2);
     expect(sess.status).toBe('active');
     expect(sess.pendingRotation).toBeNull();
-    expect(sess.previousKey).toBeNull();
-    expect(sess.sessionKey.equals(oldKey)).toBe(false);
+    expect(sess.sessionKey).toBeUndefined();
+    expect(sess.previousKey).toBeUndefined();
+    expect(sess.committedEpoch).toBe(2);
 
     const commits = events.filter((e) => e.msg.type === 'key_rotate_commit');
     expect(commits.length).toBe(2);
@@ -76,10 +77,9 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
     expect(commits[1].msg.epoch).toBe(2);
     expect(commits[0].msg.rotation_id).toBe(commits[1].msg.rotation_id);
 
-    // Ensure raw keys are never logged in AuditLedger
+    // Ensure zero traffic keys exist in AuditLedger
     const ledgerJson = JSON.stringify(exec.auditLedger.getEntries());
-    expect(ledgerJson).not.toContain(sess.sessionKey.toString('base64'));
-    expect(ledgerJson).not.toContain(sess.sessionKey.toString('hex'));
+    expect(ledgerJson).not.toContain('encrypted_key');
   });
 
   test('blocks application messages in both directions across Pipeline and WebSocket while ROTATING', async () => {
@@ -111,7 +111,10 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
     const port = server.address().port;
 
     const connect = (id) => new Promise((resolve) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${port}/?deviceId=${id}`);
+      const issued = sm.issueWsToken(id, crypto.randomBytes(32), 30);
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+        headers: { Authorization: `Bearer ${issued.token}` },
+      });
       const msgs = [];
       ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
       ws.on('open', () => resolve({ ws, msgs }));
@@ -166,8 +169,8 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
     const { exec, sm, events } = makeTwoPhaseExecutor({
       onNotify: async (e, id, msg) => {
         if (id === 'devB') return false; // offline
-        if (msg.type === 'key_rotate_prepare') {
-          e.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
+        if (msg.type === 'key_rotate_trigger') {
+          e.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok', key_fp: '0123456789abcdef' });
         }
         return true;
       },
@@ -181,7 +184,7 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
     expect(res.success).toBe(false);
     expect(res.committed).toBe(false);
     expect(res.error_code).toBe('PARTIAL_DELIVERY');
-    expect(sess.sessionKey.equals(oldKey)).toBe(true);
+    expect(sess.sessionKey).toBeUndefined();
     expect(sess.keyEpoch).toBe(1);
     expect(sess.rotationCount).toBe(0);
     expect(sess.status).toBe('active');
@@ -193,8 +196,8 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
       maxRetries: 1,
       ackTimeoutMs: 30,
       onNotify: async (e, id, msg) => {
-        if (msg.type === 'key_rotate_prepare') {
-          e.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
+        if (msg.type === 'key_rotate_trigger') {
+          e.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok', key_fp: '0123456789abcdef' });
           return true;
         }
         if (msg.type === 'key_rotate_commit' && id === 'devA') {
@@ -211,7 +214,7 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
     expect(res.terminated).toBe(true);
     expect(res.error_code).toBe('COMMIT_RECONCILIATION_FAILED');
     expect(sm.getSession('S-MISS-COMMIT')).toBeNull();
-    expect(events.filter((e) => e.msg.type === 'reauthentication_required').length).toBe(2);
+    expect(events.filter((e) => e.msg.type === 'session_terminated_rotation_failed').length).toBe(2);
   });
 
   test('rejects spoofed participant identity and ignores duplicate/stale ACKs', async () => {
@@ -246,9 +249,9 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
     expect(stale.reason).toBe('stale_or_mismatched_ack');
 
     // Valid prepare ACK + duplicate (idempotent)
-    expect(exec.handlePrepareAck('devA', { session_id: 'S-ACK-SEC', rotation_id: pending.rotationId, epoch: 2, status: 'ok' }).accepted).toBe(true);
-    expect(exec.handlePrepareAck('devA', { session_id: 'S-ACK-SEC', rotation_id: pending.rotationId, epoch: 2, status: 'ok' }).duplicate).toBe(true);
-    expect(exec.handlePrepareAck('devB', { session_id: 'S-ACK-SEC', rotation_id: pending.rotationId, epoch: 2, status: 'ok' }).accepted).toBe(true);
+    expect(exec.handlePrepareAck('devA', { session_id: 'S-ACK-SEC', rotation_id: pending.rotationId, epoch: 2, status: 'ok', key_fp: '0123456789abcdef' }).accepted).toBe(true);
+    expect(exec.handlePrepareAck('devA', { session_id: 'S-ACK-SEC', rotation_id: pending.rotationId, epoch: 2, status: 'ok', key_fp: '0123456789abcdef' }).duplicate).toBe(true);
+    expect(exec.handlePrepareAck('devB', { session_id: 'S-ACK-SEC', rotation_id: pending.rotationId, epoch: 2, status: 'ok', key_fp: '0123456789abcdef' }).accepted).toBe(true);
 
     // Wait for commit phase
     await new Promise((r) => setTimeout(r, 10));
@@ -279,8 +282,8 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
     const t2 = makeTwoPhaseExecutor({
       ackTimeoutMs: 500,
       onNotify: async (e, id, msg) => {
-        if (msg.type === 'key_rotate_prepare') {
-          e.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
+        if (msg.type === 'key_rotate_trigger') {
+          e.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok', key_fp: '0123456789abcdef' });
         }
         return true;
       },
@@ -299,8 +302,8 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
       ackTimeoutMs: 250,
       maxRetries: 0,
       onNotify: async (e, id, msg) => {
-        if (msg.type === 'key_rotate_prepare') {
-          e.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
+        if (msg.type === 'key_rotate_trigger') {
+          e.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok', key_fp: '0123456789abcdef' });
           return true;
         }
         if (msg.type === 'key_rotate_commit' && id === 'devA') {
@@ -346,8 +349,8 @@ describe('D10: Two-phase key rotation with ROTATING traffic barrier', () => {
 
     await new Promise((r) => setTimeout(r, 10));
     const pending = sm.getSession('S-CONC-D10').pendingRotation;
-    exec.handlePrepareAck('devA', { session_id: 'S-CONC-D10', rotation_id: pending.rotationId, epoch: 2, status: 'ok' });
-    exec.handlePrepareAck('devB', { session_id: 'S-CONC-D10', rotation_id: pending.rotationId, epoch: 2, status: 'ok' });
+    exec.handlePrepareAck('devA', { session_id: 'S-CONC-D10', rotation_id: pending.rotationId, epoch: 2, status: 'ok', key_fp: '0123456789abcdef' });
+    exec.handlePrepareAck('devB', { session_id: 'S-CONC-D10', rotation_id: pending.rotationId, epoch: 2, status: 'ok', key_fp: '0123456789abcdef' });
     await new Promise((r) => setTimeout(r, 10));
     exec.handleCommitAck('devA', { session_id: 'S-CONC-D10', rotation_id: pending.rotationId, epoch: 2, status: 'ok' });
     exec.handleCommitAck('devB', { session_id: 'S-CONC-D10', rotation_id: pending.rotationId, epoch: 2, status: 'ok' });

@@ -39,7 +39,7 @@ const DEFAULTS = {
     log_level: 'info',
   },
   websocket: {
-    max_message_size_bytes: 1048576,
+    max_message_size_bytes: 131072,
     idle_timeout_seconds: 60,
     ping_interval_seconds: 30,
   },

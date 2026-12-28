@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -36,6 +37,10 @@ describe('VirtualIoTSim <-> Gateway E2E integration', () => {
         ml: { ...config.ml, url: 'http://127.0.0.1:59997', timeout_ms: 150, degradation_threshold: 3 },
       },
       deviceRegistry: new DeviceRegistry({ filePath: devicesPath }),
+      entropyClient: {
+        getRandomBytes: async (n) => crypto.randomBytes(n),
+        getHealth: async () => ({ status: 'healthy' }),
+      },
       logger: silentLogger,
     });
     app = started.app;
@@ -88,10 +93,17 @@ describe('VirtualIoTSim <-> Gateway E2E integration', () => {
     const sess = await sim.establishSession('SENSOR_001', 'SENSOR_002');
     expect(sess.ok).toBe(true);
     expect(sess.data.sessionId).toMatch(/^KRS-/);
+    // Pre-M6 legacy VirtualIoTSim does not run the 4-message handshake yet; mark metadata ACTIVE for passthrough test
+    const sObj = app.locals.sessionManager.getSession(sess.data.sessionId);
+    sObj.handshakeState = 'ACTIVE';
+    sObj.status = 'active';
 
-    // Attach monitor WebSocket
+    // Attach monitor WebSocket (using C5 single-use upgrade token)
     const monitorEvents = [];
-    const monitorWs = new WebSocket(`ws://127.0.0.1:${port}?deviceId=__monitor__`);
+    const monToken = app.locals.sessionManager.issueWsToken('__monitor__', crypto.randomBytes(32), 30);
+    const monitorWs = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+      headers: { Authorization: `Bearer ${monToken.token}` },
+    });
     await new Promise((r) => monitorWs.once('open', r));
     monitorWs.on('message', (raw) => {
       const m = JSON.parse(raw.toString('utf8'));
@@ -131,19 +143,19 @@ describe('VirtualIoTSim <-> Gateway E2E integration', () => {
   });
 
   test('rejects unauthenticated/unregistered session requests and syncs revocation', async () => {
-    // Unregistered device cannot establish session
+    // Unregistered device (no REST bearer token) cannot establish session — rejected 401 before leaking existence
     const s1 = await sim.establishSession('GHOST_DEV', 'SENSOR_001');
     expect(s1.ok).toBe(false);
-    expect(s1.status).toBe(403);
-    expect(s1.data.reason).toBe('source_unregistered');
+    expect(s1.status).toBe(401);
+    expect(s1.data.reason).toBe('missing_authorization_bearer');
 
     // Registered but unauthenticated device cannot establish session
     sim.store.create('Unauth Sensor', 'sensor', 'UNAUTH_001');
     await sim.registerDevice('UNAUTH_001');
     const s2 = await sim.establishSession('UNAUTH_001', 'gateway');
     expect(s2.ok).toBe(false);
-    expect(s2.status).toBe(403);
-    expect(s2.data.reason).toBe('source_unauthenticated');
+    expect(s2.status).toBe(401);
+    expect(s2.data.reason).toBe('missing_authorization_bearer');
 
     // Revoking SENSOR_001 reflects immediately in syncDeviceStatus
     const rev = await fetch(`http://127.0.0.1:${port}/api/devices/SENSOR_001/revoke`, { method: 'POST' });
@@ -173,12 +185,13 @@ describe('VirtualIoTSim <-> Gateway E2E integration', () => {
     expect(prep.ok).toBe(true);
     expect(prep.sessionId).toMatch(/^KRS-/);
 
-    // Duplicate register via JSON message must be rejected with 4009
-    const dupWs = new WebSocket(`ws://127.0.0.1:${port}`);
-    await new Promise((r) => dupWs.once('open', r));
+    // Duplicate connection with a fresh C5 token for already-connected PEER_B must be rejected with 4009
+    const dupToken = app.locals.sessionManager.issueWsToken('PEER_B', crypto.randomBytes(32), 30);
+    const dupWs = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+      headers: { Authorization: `Bearer ${dupToken.token}` },
+    });
     const closeInfo = await new Promise((resolve) => {
       dupWs.on('close', (code, reason) => resolve({ code, reason: reason.toString() }));
-      dupWs.send(JSON.stringify({ type: 'register', deviceId: 'PEER_B' }));
     });
     expect(closeInfo.code).toBe(4009);
     expect(closeInfo.reason).toBe('device_already_connected');

@@ -274,6 +274,14 @@ bool Config::validate() const {
         }
     }
     
+    // Validate HTTP host (if specified, must be non-empty without whitespace)
+    if (hasKey("http.host")) {
+        std::string host = get<std::string>("http.host", "");
+        if (host.empty() || host.find_first_of(" \t\r\n") != std::string::npos) {
+            validationErrors.push_back("http.host must be a non-empty valid IP or hostname without whitespace");
+        }
+    }
+
     // Validate HTTP port
     if (hasKey("http.port")) {
         unsigned int port = get<unsigned int>("http.port", 0);
@@ -322,6 +330,10 @@ size_t Config::getPoolBufferSize() const {
 
 size_t Config::getPoolRefillThreshold() const {
     return get<size_t>("entropy.pool_refill_threshold", 2048);
+}
+
+std::string Config::getHttpHost() const {
+    return get<std::string>("http.host", "127.0.0.1");
 }
 
 unsigned int Config::getHttpPort() const {

@@ -75,6 +75,18 @@ public:
   void setPort(unsigned int newPort);
 
   /**
+   * @brief Get the server bind host (default: 127.0.0.1)
+   * @return std::string Bind host
+   */
+  std::string getHost() const;
+
+  /**
+   * @brief Set the server bind host before starting
+   * @param newHost Valid non-empty host/IP (throws on empty/whitespace)
+   */
+  void setHost(const std::string &newHost);
+
+  /**
    * @brief Get the frontend path
    * @return std::string Frontend path
    */

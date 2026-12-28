@@ -204,6 +204,7 @@ public:
      * @brief Get the HTTP server port
      * @return unsigned int Port number
      */
+    std::string getHttpHost() const;
     unsigned int getHttpPort() const;
 
     /**

@@ -78,8 +78,12 @@
   },
 
   "websocket": {
-    "max_message_size_bytes": 1048576,
+    "max_message_size_bytes": 131072,
     "idle_timeout_seconds": 60,
-    "ping_interval_seconds": 30
+    "ping_interval_seconds": 30,
+    "max_connections": 200,
+    "max_connections_per_ip": 20,
+    "max_upgrades_per_minute": 60,
+    "max_messages_per_second": 100
   }
 }

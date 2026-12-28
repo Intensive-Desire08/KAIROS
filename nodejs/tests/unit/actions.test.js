@@ -36,12 +36,13 @@ function makeExecutor(overrides = {}) {
   let executor;
   const webSocketServer = overrides.webSocketServer || {
     notifyDevice: jest.fn(async (deviceId, msg) => {
-      if (executor && msg && msg.type === 'key_rotate_prepare') {
+      if (executor && msg && msg.type === 'key_rotate_trigger') {
         executor.handlePrepareAck(deviceId, {
           session_id: msg.session_id,
           rotation_id: msg.rotation_id,
           epoch: msg.epoch,
           status: 'ok',
+          key_fp: '0123456789abcdef',
         });
       } else if (executor && msg && msg.type === 'key_rotate_commit') {
         executor.handleCommitAck(deviceId, {
@@ -82,12 +83,11 @@ describe('rotateSessionKey()', () => {
 
     expect(result.success).toBe(true);
     expect(result.committed).toBe(true);
+    expect(result.state).toBe('COMPLETED');
     expect(result.keyEpoch).toBe(2);
-    expect(result.encryptedKeys.source).toBeDefined();
-    expect(result.encryptedKeys.target).toBeDefined();
-    // 2 prepare + 2 commit notifications
+    expect(result.encryptedKeys).toBeUndefined();
+    // 2 trigger + 2 commit notifications
     expect(executor.webSocketServer.notifyDevice).toHaveBeenCalledTimes(4);
-    expect(executor.sessionManager.updateKey).toHaveBeenCalled();
     expect(executor.sessionManager.incrementRotationCount).toHaveBeenCalled();
   });
 
@@ -115,15 +115,12 @@ describe('rotateSessionKey()', () => {
     const executor = makeExecutor();
     const result = await executor.rotateSessionKey(baseSessionContext.sessionId);
     expect(result.success).toBe(true);
-    expect(executor.cryptoEngine.hybridEncrypt).toHaveBeenCalledWith(
-      expect.any(Buffer),
-      expect.anything(),
-      expect.objectContaining({ suite: 'KAIROS-HYBRID-01', nonce: expect.any(String) })
-    );
+    expect(executor.cryptoEngine.hybridEncrypt).not.toHaveBeenCalled();
     const metrics = executor.getRotationMetrics();
     expect(metrics.count).toBe(1);
     expect(metrics.medianMs).toBeGreaterThanOrEqual(0);
-    expect(executor.auditLedger.verify()).toEqual({ valid: true, length: 6 });
+    // 7 entries: prepare + 2 prepare_ack + commit_decision + 2 commit_ack + committed
+    expect(executor.auditLedger.verify()).toEqual({ valid: true, length: 7 });
     expect(executor.verifyReplayNonce('abc123')).toBe(true);
     expect(executor.verifyReplayNonce('abc123')).toBe(false);
   });

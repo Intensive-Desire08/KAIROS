@@ -1,10 +1,10 @@
 'use strict';
 
 const { EntropyClient } = require('./entropyClient');
-const { CryptoEngine, HYBRID_SUITE } = require('./cryptoEngine');
+const { CryptoEngine, SUITE_CLASSIC_01 } = require('./cryptoEngine');
 
 module.exports = {
   EntropyClient,
   CryptoEngine,
-  HYBRID_SUITE,
+  SUITE_CLASSIC_01,
 };

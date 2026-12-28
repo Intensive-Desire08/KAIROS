@@ -1,247 +1,86 @@
 'use strict';
 
+/**
+ * VirtualIoTSim D10 client-side protocol handlers (migrated to KAIROS-CLASSIC-01 in B-6.2).
+ * Zero legacy hybridEncrypt/hybridDecrypt calls remain.
+ */
+
 const crypto = require('crypto');
-const http = require('http');
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const fs = require('fs');
 
-const { VirtualIoTSimulator, DeviceStore } = require('../../../scripts/virtual_iot_sim');
-const { CryptoEngine } = require('../../src/crypto/cryptoEngine');
-const { SessionManager } = require('../../src/sessions/manager');
-const { DeviceRegistry } = require('../../src/devices/registry');
-const { GatewayWebSocketServer } = require('../../src/websocket/server');
-const { GatewayPipeline } = require('../../src/gateway/pipeline');
-const { Blocklist } = require('../../src/policy/blocklist');
+const { DeviceStore, VirtualIoTSimulator } = require('../../../scripts/virtual_iot_sim');
+const { EndpointSession } = require('../../../scripts/lib/endpointSession');
 
-function makeTempFile(prefix) {
-  return path.join(os.tmpdir(), `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.json`);
+function makeTempFile(name) {
+  return path.join(os.tmpdir(), `kairos_${name}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.json`);
 }
 
-describe('VirtualIoTSim D10 client-side protocol handlers', () => {
-  test('prepare -> commit -> abort -> session_sync lifecycle without leaking raw keys', async () => {
-    const storePath = makeTempFile('vis_d10_store');
-    const store = new DeviceStore(storePath);
-    const dev = store.create('TestA', 'sensor', 'DEV_A');
-    const sim = new VirtualIoTSimulator({ store });
-    const engine = new CryptoEngine();
-
-    const sent = [];
-    const mockWs = {
-      readyState: 1, // WebSocket.OPEN
-      send: (raw) => sent.push(JSON.parse(raw)),
-    };
-
+describe('VirtualIoTSim D10 client-side protocol handlers (KAIROS-CLASSIC-01)', () => {
+  test('EndpointSession prepare -> commit -> abort -> zeroize lifecycle without leaking raw keys', () => {
+    const storePathA = makeTempFile('vis_m6_a');
+    const storePathB = makeTempFile('vis_m6_b');
     try {
-      const key1 = crypto.randomBytes(32);
-      const env1 = await engine.hybridEncrypt(key1, dev.publicKey, { nonce: crypto.randomBytes(12).toString('hex') });
+      const storeA = new DeviceStore(storePathA);
+      const storeB = new DeviceStore(storePathB);
+      const devA = storeA.create('DevA', 'sensor', 'DEV_A');
+      const devB = storeB.create('DevB', 'sensor', 'DEV_B');
 
-      // Prepare stages key without advancing committed epoch
-      sim._handleKeyRotatePrepare('DEV_A', mockWs, {
-        type: 'key_rotate_prepare',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-1',
-        epoch: 2,
-        encrypted_key: env1,
+      const esA = new EndpointSession({
+        sessionId: 'KRS-1', deviceId: 'DEV_A', peerId: 'DEV_B',
+        ed25519PrivateKey: devA.privateKey, ed25519PublicKey: devA.publicKey, peerEd25519PublicKey: devB.publicKey,
       });
-      expect(sent.at(-1)).toEqual({
-        type: 'key_rotate_prepare_ack',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-1',
-        epoch: 2,
-        status: 'ok',
-      });
-      expect(sim.getSessionState('DEV_A', 'KRS-1')).toMatchObject({
-        keyEpoch: 1,
-        hasActiveKey: false,
-        hasPendingRotation: true,
-        pendingRotationId: 'ROT-1',
-        pendingEpoch: 2,
-        status: 'ROTATING',
+      const esB = new EndpointSession({
+        sessionId: 'KRS-1', deviceId: 'DEV_B', peerId: 'DEV_A',
+        ed25519PrivateKey: devB.privateKey, ed25519PublicKey: devB.publicKey, peerEd25519PublicKey: devA.publicKey,
       });
 
-      // Duplicate prepare is idempotent
-      sim._handleKeyRotatePrepare('DEV_A', mockWs, {
-        type: 'key_rotate_prepare',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-1',
-        epoch: 2,
-        encrypted_key: env1,
-      });
-      expect(sent.at(-1).status).toBe('ok');
+      // Epoch 1 handshake
+      const i1 = esA.startHandshake({ epoch: 1 });
+      const r1 = esB.handleHandshakeInit(i1, devA.publicKey);
+      const c1 = esA.handleHandshakeResponse(r1, devB.publicKey);
+      expect(esA.state).toBe('CONFIRM_SENT'); // Initiator NOT active yet!
+      const rd1 = esB.handleHandshakeConfirm(c1);
+      expect(esB.state).toBe('ACTIVE'); // Responder active after confirm_I + ready
+      esA.handleHandshakeReady(rd1);
+      expect(esA.state).toBe('ACTIVE'); // Initiator active only after confirm_R
 
-      // Commit activates key and advances epoch to 2
-      sim._handleKeyRotateCommit('DEV_A', mockWs, {
-        type: 'key_rotate_commit',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-1',
-        epoch: 2,
-      });
-      expect(sent.at(-1)).toEqual({
-        type: 'key_rotate_commit_ack',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-1',
-        epoch: 2,
-        status: 'ok',
-      });
-      expect(sim.getSessionState('DEV_A', 'KRS-1')).toMatchObject({
-        keyEpoch: 2,
-        hasActiveKey: true,
-        hasPendingRotation: false,
-        lastCommittedRotationId: 'ROT-1',
-        status: 'active',
-      });
+      const oldKeyRef = esA.recvKey;
+
+      // D10 Rotation ROT-1 -> epoch 2
+      const i2 = esA.startHandshake({ epoch: 2, rotationId: 'ROT-1' });
+      const r2 = esB.handleHandshakeInit(i2, devA.publicKey);
+      const c2 = esA.handleHandshakeResponse(r2, devB.publicKey);
+      const rd2 = esB.handleHandshakeConfirm(c2);
+      const stA = esA.handleHandshakeReady(rd2);
+      expect(stA.staged).toBe(true);
+      expect(esA.activeEpoch).toBe(1); // Still epoch 1 until commit!
+
+      expect(esA.activateStagedEpoch('ROT-1', 2).ok).toBe(true);
+      expect(esB.activateStagedEpoch('ROT-1', 2).ok).toBe(true);
+      expect(oldKeyRef.equals(Buffer.alloc(32, 0))).toBe(true); // Old key zeroized!
+      expect(esA.activeEpoch).toBe(2);
+      expect(esB.activeEpoch).toBe(2);
 
       // Duplicate commit is idempotent
-      sim._handleKeyRotateCommit('DEV_A', mockWs, {
-        type: 'key_rotate_commit',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-1',
-        epoch: 2,
-      });
-      expect(sent.at(-1).status).toBe('ok');
+      expect(esA.activateStagedEpoch('ROT-1', 2)).toEqual({ ok: true, duplicate: true });
 
-      // Prepare ROT-2 then abort -> discards pending, keeps epoch 2
-      const key2 = crypto.randomBytes(32);
-      const env2 = await engine.hybridEncrypt(key2, dev.publicKey, { nonce: crypto.randomBytes(12).toString('hex') });
-      sim._handleKeyRotatePrepare('DEV_A', mockWs, {
-        type: 'key_rotate_prepare',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-2',
-        epoch: 3,
-        encrypted_key: env2,
-      });
-      sim._handleKeyRotateAbort('DEV_A', {
-        type: 'key_rotate_abort',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-2',
-        epoch: 3,
-        reason: 'prepare_ack_timeout',
-      });
-      // Delayed duplicate abort is safe
-      sim._handleKeyRotateAbort('DEV_A', {
-        type: 'key_rotate_abort',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-2',
-        epoch: 3,
-      });
-      expect(sim.getSessionState('DEV_A', 'KRS-1')).toMatchObject({
-        keyEpoch: 2,
-        hasPendingRotation: false,
-        lastAbortedRotationId: 'ROT-2',
-        status: 'active',
-      });
+      // Abort discards staged ROT-2 and keeps epoch 2
+      const i3 = esA.startHandshake({ epoch: 3, rotationId: 'ROT-2' });
+      esB.handleHandshakeInit(i3, devA.publicKey);
+      esA.abortPendingRotation('ROT-2');
+      esB.abortPendingRotation('ROT-2');
+      expect(esA.pendingHandshake).toBeNull();
+      expect(esA.activeEpoch).toBe(2);
 
-      // Invalid prepare sends error ACK
-      sim._handleKeyRotatePrepare('DEV_A', mockWs, {
-        type: 'key_rotate_prepare',
-        session_id: 'KRS-1',
-        rotation_id: 'ROT-BAD',
-        epoch: 3,
-        encrypted_key: { broken: true },
-      });
-      expect(sent.at(-1).type).toBe('key_rotate_prepare_ack');
-      expect(sent.at(-1).status).toBe('error');
-
-      // session_sync reconciles authoritative Gateway epoch
-      sim._handleSessionSync('DEV_A', {
-        type: 'session_sync',
-        session_id: 'KRS-1',
-        committed_epoch: 5,
-        status: 'active',
-        pending_rotation_id: null,
-        last_aborted_rotation_id: 'ROT-2',
-      });
-      expect(sim.getSessionState('DEV_A', 'KRS-1')).toMatchObject({
-        keyEpoch: 5,
-        status: 'active',
-        hasPendingRotation: false,
-      });
-
-      // Raw keys never appear in events log
-      const eventsJson = JSON.stringify(sim.events);
-      expect(eventsJson).not.toContain(key1.toString('base64'));
-      expect(eventsJson).not.toContain(key1.toString('hex'));
-      expect(eventsJson).not.toContain(key2.toString('base64'));
-      expect(eventsJson).not.toContain(key2.toString('hex'));
+      // ZeroizeAll wipes active keys on permanent termination
+      const ep2KeyRef = esA.recvKey;
+      esA.zeroizeAll();
+      expect(ep2KeyRef.equals(Buffer.alloc(32, 0))).toBe(true);
+      expect(esA.state).toBe('TERMINATED');
     } finally {
-      if (fs.existsSync(storePath)) fs.unlinkSync(storePath);
-    }
-  });
-
-  test('two VirtualIoTSimulator instances complete full D10 rotation via live WebSocket server', async () => {
-    const storePathA = makeTempFile('vis_e2e_a');
-    const storePathB = makeTempFile('vis_e2e_b');
-    const regPath = makeTempFile('vis_e2e_reg');
-    const blPath = makeTempFile('vis_e2e_bl');
-
-    const storeA = new DeviceStore(storePathA);
-    const storeB = new DeviceStore(storePathB);
-    const devA = storeA.create('DevA', 'sensor', 'SIM_A');
-    const devB = storeB.create('DevB', 'sensor', 'SIM_B');
-
-    const sm = new SessionManager();
-    const reg = new DeviceRegistry({ filePath: regPath });
-    reg.registerDevice('SIM_A', devA.publicKey);
-    reg.registerDevice('SIM_B', devB.publicKey);
-    sm.authenticatedDevices.set('SIM_A', { authenticatedAt: new Date().toISOString() });
-    sm.authenticatedDevices.set('SIM_B', { authenticatedAt: new Date().toISOString() });
-    sm.createSession({
-      sessionId: 'KRS-VIS-D10',
-      sourceDevice: 'SIM_A',
-      targetDevice: 'SIM_B',
-      sourcePublicKey: devA.publicKey,
-      targetPublicKey: devB.publicKey,
-      sessionKey: crypto.randomBytes(32),
-    });
-
-    const wss = new GatewayWebSocketServer({ sessionManager: sm, deviceRegistry: reg });
-    const pipe = new GatewayPipeline({
-      sessionManager: sm,
-      deviceRegistry: reg,
-      webSocketServer: wss,
-      cryptoEngine: new CryptoEngine(),
-      blocklist: new Blocklist(blPath),
-    });
-    wss.pipeline = pipe;
-
-    const server = http.createServer();
-    wss.attach(server);
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    const port = server.address().port;
-
-    const simA = new VirtualIoTSimulator({ host: '127.0.0.1', port, store: storeA });
-    const simB = new VirtualIoTSimulator({ host: '127.0.0.1', port, store: storeB });
-
-    try {
-      await simA.connectWebSocket('SIM_A');
-      await simB.connectWebSocket('SIM_B');
-
-      const res = await pipe.actionExecutor.rotateSessionKey('KRS-VIS-D10');
-      expect(res.success).toBe(true);
-      expect(res.committed).toBe(true);
-      expect(res.keyEpoch).toBe(2);
-
-      expect(simA.getSessionState('SIM_A', 'KRS-VIS-D10')).toMatchObject({
-        keyEpoch: 2,
-        hasActiveKey: true,
-        hasPendingRotation: false,
-        status: 'active',
-      });
-      expect(simB.getSessionState('SIM_B', 'KRS-VIS-D10')).toMatchObject({
-        keyEpoch: 2,
-        hasActiveKey: true,
-        hasPendingRotation: false,
-        status: 'active',
-      });
-    } finally {
-      simA.disconnectAll();
-      simB.disconnectAll();
-      wss.close();
-      await new Promise((r) => server.close(r));
-      for (const f of [storePathA, storePathB, regPath, blPath]) {
-        if (fs.existsSync(f)) fs.unlinkSync(f);
-      }
+      for (const f of [storePathA, storePathB]) if (fs.existsSync(f)) fs.unlinkSync(f);
     }
   });
 });

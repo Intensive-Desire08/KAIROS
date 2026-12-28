@@ -185,8 +185,8 @@ describe('Integration fixes regression tests (D1, D5, D6, D7, D9)', () => {
       webSocketServer: {
         notifyDevice: async (id, msg) => {
           delivered.push({ id, msg });
-          if (msg.type === 'key_rotate_prepare') {
-            exec.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
+          if (msg.type === 'key_rotate_trigger') {
+            exec.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok', key_fp: '0123456789abcdef' });
           } else if (msg.type === 'key_rotate_commit') {
             exec.handleCommitAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
           }
@@ -197,15 +197,10 @@ describe('Integration fixes regression tests (D1, D5, D6, D7, D9)', () => {
 
     const res = await exec.rotateSessionKey('S-D7');
     expect(res.success).toBe(true);
-    const srcEnv = res.encryptedKeys.source;
-    const dstEnv = res.encryptedKeys.target;
-    expect(typeof srcEnv.nonce).toBe('string');
-    expect(typeof dstEnv.nonce).toBe('string');
-    expect(srcEnv.nonce).not.toBe(dstEnv.nonce);
-
+    expect(res.encryptedKeys).toBeUndefined();
     const auditEntry = exec.auditLedger.getEntries().at(-1);
-    expect(auditEntry.details.sourceNonce).toBe(srcEnv.nonce);
-    expect(auditEntry.details.targetNonce).toBe(dstEnv.nonce);
+    expect(auditEntry.details.suite).toBe('KAIROS-CLASSIC-01');
+    expect(auditEntry.details.state).toBe('COMPLETED');
   });
 
   test('D9: EntropyClient validates base64 encoding and exact byte length, preserving old key on failure', async () => {
@@ -236,7 +231,8 @@ describe('Integration fixes regression tests (D1, D5, D6, D7, D9)', () => {
         });
         const out = await exec.rotateSessionKey('S-D9');
         expect(out.success).toBe(false);
-        expect(sm.getSession('S-D9').sessionKey.equals(origKey)).toBe(true);
+        expect(sm.getSession('S-D9').sessionKey).toBeUndefined();
+        expect(sm.getSession('S-D9').keyEpoch).toBe(1);
         expect(sm.getSession('S-D9').rotationCount).toBe(0);
       } finally {
         await closeServer(mock.server);

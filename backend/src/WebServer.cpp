@@ -35,7 +35,7 @@ WebServer::WebServer(
     : entropyCollector(entropyCollectorRef)
     , port(portValue)
     , frontendPath(frontendPathValue)
-    , host("0.0.0.0")
+    , host("127.0.0.1")
     , server(nullptr)
     , running(false)
     , activeConnections(0)
@@ -158,6 +158,20 @@ void WebServer::setPort(unsigned int newPort) {
         return;
     }
     this->port = newPort;
+}
+
+std::string WebServer::getHost() const {
+    return host;
+}
+
+void WebServer::setHost(const std::string& newHost) {
+    if (running) {
+        throw std::runtime_error("Cannot change bind host while WebServer is running");
+    }
+    if (newHost.empty() || newHost.find_first_of(" \t\r\n") != std::string::npos) {
+        throw std::invalid_argument("Invalid http.host bind address: must be non-empty without whitespace");
+    }
+    this->host = newHost;
 }
 
 std::string WebServer::getFrontendPath() const {

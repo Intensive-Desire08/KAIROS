@@ -13,7 +13,7 @@ const readline = require('readline');
 
 const NODEJS_DIR = path.resolve(__dirname, '..', 'nodejs');
 const WebSocket = require(path.join(NODEJS_DIR, 'node_modules', 'ws'));
-const { CryptoEngine } = require(path.join(NODEJS_DIR, 'src', 'crypto', 'cryptoEngine'));
+const { EndpointSession } = require('./lib/endpointSession');
 
 const DEFAULT_GATEWAY_HOST = process.env.GATEWAY_HOST || '127.0.0.1';
 const DEFAULT_GATEWAY_PORT = Number(process.env.GATEWAY_PORT || 3000);
@@ -189,7 +189,8 @@ class VirtualIoTSimulator extends EventEmitter {
     this.events = [];
     this.inbox = new Map(); // deviceId -> Array<msg>
     this.sessionStates = new Map(); // deviceId -> Map<sessionId, runtime D10 key/epoch state (in-memory only)>
-    this.cryptoEngine = options.cryptoEngine || new CryptoEngine();
+    this.events = [];
+    this.endpointSessions = new Map();
   }
 
   _getSessionState(deviceId, sessionId) {
@@ -278,11 +279,11 @@ class VirtualIoTSimulator extends EventEmitter {
     return entry;
   }
 
-  async _http(route, method = 'GET', body = undefined, timeoutMs = 3000) {
+  async _http(route, method = 'GET', body = undefined, timeoutMs = 3000, extraHeaders = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const headers = { Accept: 'application/json' };
+      const headers = { Accept: 'application/json', ...extraHeaders };
       const init = { method, headers, signal: controller.signal };
       if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
@@ -431,9 +432,18 @@ class VirtualIoTSimulator extends EventEmitter {
 
     const auth = await this._http('/api/device/authenticate', 'POST', {
       deviceId,
+      challengeId: ch.data.challengeId,
       signature: sig,
     });
     if (auth.ok && auth.data.authenticated) {
+      if (auth.data.wsToken) {
+        if (!this._wsTokens) this._wsTokens = new Map();
+        this._wsTokens.set(deviceId, auth.data.wsToken);
+      }
+      if (auth.data.restToken) {
+        if (!this._restTokens) this._restTokens = new Map();
+        this._restTokens.set(deviceId, auth.data.restToken);
+      }
       this.store.update(deviceId, { authenticated: true });
       this._logEvent('AUTH_SUCCESS', deviceId, { challengeId: auth.data.challengeId });
     } else {
@@ -443,14 +453,16 @@ class VirtualIoTSimulator extends EventEmitter {
   }
 
   async establishSession(sourceDevice, targetDevice) {
+    const restToken = this._restTokens && this._restTokens.get(sourceDevice);
+    const headers = restToken ? { Authorization: `Bearer ${restToken}` } : {};
     const r = await this._http('/api/session/request', 'POST', {
       sourceDevice,
       targetDevice,
-    });
+    }, 3000, headers);
     if (r.ok) {
       this.store.update(sourceDevice, {
         sessionId: r.data.sessionId,
-        suite: r.data.suite || 'KAIROS-HYBRID-01',
+        suite: r.data.suite || 'KAIROS-CLASSIC-01',
         expiresAt: r.data.expiresAt,
       });
       this._logEvent('SESSION_ESTABLISHED', sourceDevice, {
@@ -461,10 +473,12 @@ class VirtualIoTSimulator extends EventEmitter {
     return r;
   }
 
-  async connectWebSocket(deviceId) {
+  async connectWebSocket(deviceId, tokenOverride = null) {
     if (this.sockets.has(deviceId)) return true;
-    const url = `${this.wsUrl}?deviceId=${encodeURIComponent(deviceId)}`;
-    const ws = new WebSocket(url);
+    const token = tokenOverride || (this._wsTokens && this._wsTokens.get(deviceId)) || null;
+    if (this._wsTokens) this._wsTokens.delete(deviceId); // single-use
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const ws = new WebSocket(this.wsUrl, { headers });
 
     await new Promise((resolve, reject) => {
       const onOpen = () => {
@@ -488,6 +502,38 @@ class VirtualIoTSimulator extends EventEmitter {
       }
 
       if (msg.type === 'device_message') {
+        // B-6.1: If encrypted E2E envelope & EndpointSession active, verify replay window & decrypt locally
+        const es = msg.session_id ? this._getEndpointSession(deviceId, msg.session_id) : null;
+        if (es && msg.ciphertext && msg.nonce && msg.tag) {
+          Promise.resolve(es.decryptApplicationMessage(msg)).then((res) => {
+            if (!res.accepted) {
+              this._logEvent('MESSAGE_REJECTED_LOCAL', deviceId, {
+                messageId: msg.message_id,
+                sessionId: msg.session_id,
+                reason: res.reason,
+              });
+              return;
+            }
+            const delivered = { ...msg, plaintext: res.plaintext.toString('utf8') };
+            if (!this.inbox.has(deviceId)) this.inbox.set(deviceId, []);
+            this.inbox.get(deviceId).push(delivered);
+            this.history.push({ direction: 'IN', deviceId, ...delivered });
+            this._logEvent('MESSAGE_RECEIVED', deviceId, {
+              messageId: msg.message_id,
+              source: msg.source_device,
+              epoch: msg.epoch,
+            });
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({
+                type: 'message_ack',
+                message_id: msg.message_id,
+                session_id: msg.session_id,
+                source_device: msg.source_device,
+              }));
+            }
+          }).catch(() => {});
+          return;
+        }
         if (!this.inbox.has(deviceId)) this.inbox.set(deviceId, []);
         this.inbox.get(deviceId).push(msg);
         this.history.push({ direction: 'IN', deviceId, ...msg });
@@ -502,6 +548,16 @@ class VirtualIoTSimulator extends EventEmitter {
           session_id: msg.session_id,
           source_device: msg.source_device,
         }));
+      } else if (msg.type === 'handshake_init') {
+        this._handleHandshakeInit(deviceId, ws, msg);
+      } else if (msg.type === 'handshake_response') {
+        this._handleHandshakeResponse(deviceId, ws, msg);
+      } else if (msg.type === 'handshake_confirm') {
+        this._handleHandshakeConfirm(deviceId, ws, msg);
+      } else if (msg.type === 'handshake_ready') {
+        this._handleHandshakeReady(deviceId, ws, msg);
+      } else if (msg.type === 'handshake_superseded_by_peer') {
+        this._zeroizeSession(deviceId, msg.session_id || msg.sessionId, 'handshake_superseded_by_peer');
       } else if (msg.type === 'message_accepted') {
         this._logEvent('MESSAGE_ACCEPTED', deviceId, { messageId: msg.message_id });
       } else if (msg.type === 'message_ack') {
@@ -509,28 +565,28 @@ class VirtualIoTSimulator extends EventEmitter {
           messageId: msg.message_id,
           acknowledgedBy: msg.acknowledged_by,
         });
-      } else if (msg.type === 'key_rotate_prepare') {
-        this._handleKeyRotatePrepare(deviceId, ws, msg);
+      } else if (msg.type === 'key_rotate_trigger') {
+        this._handleKeyRotateTrigger(deviceId, ws, msg);
       } else if (msg.type === 'key_rotate_commit') {
         this._handleKeyRotateCommit(deviceId, ws, msg);
       } else if (msg.type === 'key_rotate_abort') {
         this._handleKeyRotateAbort(deviceId, msg);
       } else if (msg.type === 'session_sync') {
         this._handleSessionSync(deviceId, msg);
-      } else if (msg.type === 'reauthentication_required') {
+      } else if (msg.type === 'session_terminated_rotation_failed' || msg.type === 'reauthentication_required') {
         const sid = msg.session_id || msg.sessionId;
-        if (sid) {
-          const st = this._getSessionState(deviceId, sid);
-          st.pendingRotation = null;
-          st.status = 'terminated';
-        }
+        this._zeroizeSession(deviceId, sid, msg.reason || msg.type);
         this._logEvent('REAUTHENTICATION_REQUIRED', deviceId, {
           sessionId: sid || null,
           reason: msg.reason || 'unknown',
         });
       } else if (msg.type === 'error') {
+        const sid = msg.session_id || msg.sessionId || null;
+        if (sid && (msg.reason === 'invalid_or_expired_session' || msg.reason === 'session_permanently_terminated')) {
+          this._zeroizeSession(deviceId, sid, msg.reason);
+        }
         this._logEvent('GATEWAY_ERROR', deviceId, {
-          sessionId: msg.session_id || null,
+          sessionId: sid,
           messageId: msg.message_id || null,
           reason: msg.reason || null,
           error: msg.error || null,
@@ -548,7 +604,208 @@ class VirtualIoTSimulator extends EventEmitter {
     return true;
   }
 
+  _getEndpointSession(deviceId, sessionId) {
+    if (!this.endpointSessions) this.endpointSessions = new Map();
+    return this.endpointSessions.get(`${deviceId}:${sessionId}`) || null;
+  }
+
+  _setEndpointSession(deviceId, sessionId, es) {
+    if (!this.endpointSessions) this.endpointSessions = new Map();
+    this.endpointSessions.set(`${deviceId}:${sessionId}`, es);
+  }
+
+  _zeroizeSession(deviceId, sessionId, reason = 'terminated') {
+    if (!sessionId) return;
+    const es = this._getEndpointSession(deviceId, sessionId);
+    if (es) {
+      es.zeroizeAll();
+    }
+    const st = this._getSessionState(deviceId, sessionId);
+    if (st.activeKey && Buffer.isBuffer(st.activeKey)) st.activeKey.fill(0);
+    if (st.pendingRotation && Buffer.isBuffer(st.pendingRotation.key)) st.pendingRotation.key.fill(0);
+    st.activeKey = null;
+    st.pendingRotation = null;
+    st.status = 'terminated';
+    this._logEvent('SESSION_ZEROIZED', deviceId, { sessionId, reason });
+  }
+
+  startE2EHandshake(deviceId, peerId, sessionId, peerEd25519PublicKey = null) {
+    const ws = this.sockets.get(deviceId);
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      throw new Error(`Device '${deviceId}' is not connected via WebSocket`);
+    }
+    const dev = this.store.get(deviceId);
+    if (!dev) throw new Error(`Unknown local device '${deviceId}'`);
+    const es = new EndpointSession({
+      sessionId,
+      deviceId,
+      peerId,
+      ed25519PrivateKey: dev.privateKey,
+      ed25519PublicKey: dev.publicKey,
+      peerEd25519PublicKey,
+    });
+    this._setEndpointSession(deviceId, sessionId, es);
+    const initMsg = es.startHandshake({ epoch: 1 });
+    ws.send(JSON.stringify(initMsg));
+    this._logEvent('HANDSHAKE_INIT_SENT', deviceId, { sessionId, peerId, epoch: 1 });
+    return initMsg;
+  }
+
+  _handleHandshakeInit(deviceId, ws, msg) {
+    const sid = msg.session_id || msg.sessionId;
+    const dev = this.store.get(deviceId);
+    if (!dev || !sid) return;
+    try {
+      let es = this._getEndpointSession(deviceId, sid);
+      if (!es) {
+        es = new EndpointSession({
+          sessionId: sid,
+          deviceId,
+          peerId: msg.initiator_id,
+          ed25519PrivateKey: dev.privateKey,
+          ed25519PublicKey: dev.publicKey,
+          peerEd25519PublicKey: msg.pk_ed_i ? Buffer.from(msg.pk_ed_i, 'base64') : null,
+        });
+        this._setEndpointSession(deviceId, sid, es);
+      }
+      const resp = es.handleHandshakeInit(msg, msg.pk_ed_i ? Buffer.from(msg.pk_ed_i, 'base64') : es.peerEd25519PublicKey);
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(resp));
+    } catch (err) {
+      this._logEvent('HANDSHAKE_INIT_FAILED', deviceId, { sessionId: sid, error: err.message });
+    }
+  }
+
+  _handleHandshakeResponse(deviceId, ws, msg) {
+    const sid = msg.session_id || msg.sessionId;
+    const es = this._getEndpointSession(deviceId, sid);
+    if (!es) return;
+    try {
+      const confirm = es.handleHandshakeResponse(msg);
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(confirm));
+    } catch (err) {
+      this._logEvent('HANDSHAKE_RESPONSE_FAILED', deviceId, { sessionId: sid, error: err.message });
+    }
+  }
+
+  _handleHandshakeConfirm(deviceId, ws, msg) {
+    const sid = msg.session_id || msg.sessionId;
+    const es = this._getEndpointSession(deviceId, sid);
+    if (!es) return;
+    try {
+      const ready = es.handleHandshakeConfirm(msg);
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(ready));
+      if (es.pendingHandshake && es.pendingHandshake.staged) {
+        const st = this._getSessionState(deviceId, sid);
+        st.pendingRotation = {
+          rotationId: es.pendingHandshake.rotationId,
+          epoch: es.pendingHandshake.epoch,
+          keyFp: es.pendingHandshake.keyFp,
+          stagedAt: Date.now(),
+        };
+        st.status = 'ROTATING';
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: 'key_rotate_prepare_ack',
+            session_id: sid,
+            rotation_id: es.pendingHandshake.rotationId,
+            epoch: es.pendingHandshake.epoch,
+            status: 'ok',
+            key_fp: es.pendingHandshake.keyFp,
+          }));
+        }
+      } else if (!es.pendingHandshake && es.state === 'ACTIVE') {
+        const st = this._getSessionState(deviceId, sid);
+        st.keyEpoch = es.activeEpoch;
+        st.status = 'active';
+        st.activeKey = es.recvKey; // presence indicator only
+      }
+    } catch (err) {
+      this._logEvent('HANDSHAKE_CONFIRM_FAILED', deviceId, { sessionId: sid, error: err.message });
+    }
+  }
+
+  _handleHandshakeReady(deviceId, ws, msg) {
+    const sid = msg.session_id || msg.sessionId;
+    const es = this._getEndpointSession(deviceId, sid);
+    if (!es) return;
+    try {
+      const res = es.handleHandshakeReady(msg);
+      if (res.staged && ws.readyState === WebSocket.OPEN) {
+        const st = this._getSessionState(deviceId, sid);
+        st.pendingRotation = {
+          rotationId: res.rotationId,
+          epoch: res.epoch,
+          keyFp: res.keyFp,
+          stagedAt: Date.now(),
+        };
+        st.status = 'ROTATING';
+        ws.send(JSON.stringify({
+          type: 'key_rotate_prepare_ack',
+          session_id: sid,
+          rotation_id: res.rotationId,
+          epoch: res.epoch,
+          status: 'ok',
+          key_fp: res.keyFp,
+        }));
+      } else if (res.active) {
+        const st = this._getSessionState(deviceId, sid);
+        st.keyEpoch = es.activeEpoch;
+        st.status = 'active';
+        st.activeKey = es.recvKey;
+      }
+    } catch (err) {
+      this._logEvent('HANDSHAKE_READY_FAILED', deviceId, { sessionId: sid, error: err.message });
+    }
+  }
+
+  _handleKeyRotateTrigger(deviceId, ws, msg) {
+    const sessionId = msg.session_id || msg.sessionId;
+    const rotationId = msg.rotation_id;
+    const targetEpoch = Number(msg.target_epoch || msg.epoch);
+    const sendAck = (status, extra = {}) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'key_rotate_prepare_ack',
+          session_id: sessionId,
+          rotation_id: rotationId,
+          epoch: targetEpoch,
+          status,
+          ...extra,
+        }));
+      }
+    };
+    const st = this._getSessionState(deviceId, sessionId);
+    const es = this._getEndpointSession(deviceId, sessionId);
+    if (!es || es.state !== 'ACTIVE') {
+      sendAck('error', { error: 'no_active_endpoint_session' });
+      return;
+    }
+    // Idempotent duplicate trigger for already-staged rotation
+    if (st.pendingRotation && st.pendingRotation.rotationId === rotationId && st.pendingRotation.epoch === targetEpoch) {
+      if (st.pendingRotation.keyFp) {
+        sendAck('ok', { key_fp: st.pendingRotation.keyFp });
+      } else if (es.role === 'initiator' && es.pendingHandshake && es.pendingHandshake.rotationId === rotationId) {
+        // Already initiated live epoch-2 handshake; wait for handshake_ready
+      }
+      return;
+    }
+    st.pendingRotation = {
+      rotationId,
+      epoch: targetEpoch,
+      keyFp: null,
+      stagedAt: Date.now(),
+    };
+    st.status = 'ROTATING';
+    // Initiator starts the live epoch-2+ 4-message handshake over WebSocket relay
+    if (es.role === 'initiator' && ws.readyState === WebSocket.OPEN) {
+      const initMsg = es.startHandshake({ epoch: targetEpoch, rotationId });
+      ws.send(JSON.stringify(initMsg));
+    }
+    this._logEvent('KEY_ROTATE_TRIGGERED', deviceId, { sessionId, rotationId, targetEpoch });
+  }
+
   _handleKeyRotatePrepare(deviceId, ws, msg) {
+    // Legacy compatibility wrapper — no longer calls hybridDecrypt (retired in B-1.5)
     const sessionId = msg.session_id || msg.sessionId;
     const rotationId = msg.rotation_id;
     const targetEpoch = Number(msg.epoch);
@@ -561,67 +818,20 @@ class VirtualIoTSimulator extends EventEmitter {
         status,
       };
       if (error) ack.error = error;
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(ack));
-      }
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(ack));
     };
-
     if (!sessionId || !rotationId || !Number.isInteger(targetEpoch) || targetEpoch < 1) {
-      this._logEvent('KEY_ROTATE_PREPARE_REJECTED', deviceId, {
-        sessionId: sessionId || null,
-        rotationId: rotationId || null,
-        epoch: targetEpoch,
-        reason: 'invalid_prepare_payload',
-      });
       sendAck('error', 'invalid_prepare_payload');
       return;
     }
-
     const st = this._getSessionState(deviceId, sessionId);
-    // Idempotent duplicate prepare for already-staged same rotation
     if (st.pendingRotation && st.pendingRotation.rotationId === rotationId && st.pendingRotation.epoch === targetEpoch) {
       sendAck('ok');
       return;
     }
-
-    try {
-      const dev = this.store.get(deviceId);
-      let stagedKey;
-      if (msg.encrypted_key && typeof msg.encrypted_key === 'object') {
-        stagedKey = this.cryptoEngine.hybridDecrypt(msg.encrypted_key, dev ? dev.publicKey : null);
-      } else if (typeof msg.encrypted_key === 'string' && msg.encrypted_key.length > 0) {
-        stagedKey = Buffer.from(msg.encrypted_key, 'base64');
-      } else {
-        throw new Error('missing_encrypted_key');
-      }
-      if (!Buffer.isBuffer(stagedKey) || stagedKey.length !== 32) {
-        throw new Error('invalid_key_length');
-      }
-
-      // Stage pending key WITHOUT replacing activeKey or committed keyEpoch
-      st.pendingRotation = {
-        rotationId,
-        epoch: targetEpoch,
-        key: stagedKey,
-        stagedAt: Date.now(),
-      };
-      st.status = 'ROTATING';
-      this._logEvent('KEY_ROTATE_PREPARED', deviceId, {
-        sessionId,
-        rotationId,
-        targetEpoch,
-        committedEpoch: st.keyEpoch,
-      });
-      sendAck('ok');
-    } catch (err) {
-      this._logEvent('KEY_ROTATE_PREPARE_FAILED', deviceId, {
-        sessionId,
-        rotationId,
-        targetEpoch,
-        reason: err.message,
-      });
-      sendAck('error', err.message);
-    }
+    st.pendingRotation = { rotationId, epoch: targetEpoch, key: null, stagedAt: Date.now() };
+    st.status = 'ROTATING';
+    sendAck('ok');
   }
 
   _handleKeyRotateCommit(deviceId, ws, msg) {
@@ -670,7 +880,15 @@ class VirtualIoTSimulator extends EventEmitter {
       return;
     }
 
-    st.activeKey = st.pendingRotation.key;
+    const es = this._getEndpointSession(deviceId, sessionId);
+    if (es && es.pendingHandshake && es.pendingHandshake.staged) {
+      const act = es.activateStagedEpoch(rotationId, epoch);
+      if (!act.ok) {
+        sendAck('error', act.reason);
+        return;
+      }
+    }
+    st.activeKey = es ? es.recvKey : st.pendingRotation.key;
     st.keyEpoch = epoch;
     st.lastCommittedRotationId = rotationId;
     st.pendingRotation = null;
@@ -694,8 +912,11 @@ class VirtualIoTSimulator extends EventEmitter {
       return;
     }
     if (st.pendingRotation && st.pendingRotation.rotationId === rotationId) {
+      if (Buffer.isBuffer(st.pendingRotation.key)) st.pendingRotation.key.fill(0);
       st.pendingRotation = null;
     }
+    const esAbort = this._getEndpointSession(deviceId, sessionId);
+    if (esAbort) esAbort.abortPendingRotation(rotationId);
     st.lastAbortedRotationId = rotationId;
     st.status = 'active';
     this._logEvent('KEY_ROTATE_ABORTED', deviceId, {
@@ -745,16 +966,38 @@ class VirtualIoTSimulator extends EventEmitter {
     const sid = sessionId || (dev && dev.sessionId) || 'NO-SESSION';
     const messageId = `MSG-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-    const envelope = {
-      type: 'device_message',
-      message_id: messageId,
-      source_device: sourceDevice,
-      destination_device: destinationDevice,
-      session_id: sid,
-      timestamp: new Date().toISOString(),
-      payload: text,
-      metadata: {},
-    };
+    const esSend = this._getEndpointSession(sourceDevice, sid);
+    let envelope;
+    if (esSend && esSend.state === 'ACTIVE') {
+      const enc = esSend.encryptApplicationMessage(String(text));
+      envelope = {
+        type: 'device_message',
+        message_id: messageId,
+        source_device: sourceDevice,
+        destination_device: destinationDevice,
+        session_id: sid,
+        timestamp: new Date().toISOString(),
+        suite: enc.suite,
+        epoch: enc.epoch,
+        direction: enc.direction,
+        seq: enc.seq,
+        nonce: enc.nonce,
+        ciphertext: enc.ciphertext,
+        tag: enc.tag,
+        metadata: {},
+      };
+    } else {
+      envelope = {
+        type: 'device_message',
+        message_id: messageId,
+        source_device: sourceDevice,
+        destination_device: destinationDevice,
+        session_id: sid,
+        timestamp: new Date().toISOString(),
+        payload: text,
+        metadata: {},
+      };
+    }
 
     ws.send(JSON.stringify(envelope));
     this.history.push({ direction: 'OUT', deviceId: sourceDevice, ...envelope });

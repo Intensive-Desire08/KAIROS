@@ -2,7 +2,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const { validateDeviceId, extractRawPublicKey } = require('../crypto/classicProtocol');
 
+const RESERVED_DEVICE_IDS = new Set(['__monitor__', '__dashboard__', 'gateway']);
 const DEFAULT_REGISTRY_PATH = path.resolve(__dirname, '..', '..', 'data', 'devices.json');
 
 class DeviceRegistry {
@@ -38,14 +40,42 @@ class DeviceRegistry {
 
   registerDevice(deviceId, publicKey, metadata = {}) {
     if (!deviceId || typeof deviceId !== 'string') {
-      throw new Error('deviceId is required');
+      const err = new Error('deviceId is required');
+      err.code = 'INVALID_DEVICE_ID';
+      throw err;
+    }
+    if (RESERVED_DEVICE_IDS.has(deviceId.toLowerCase())) {
+      const err = new Error(`Device ID '${deviceId}' is reserved for internal Gateway use`);
+      err.code = 'RESERVED_DEVICE_ID';
+      throw err;
+    }
+    try {
+      validateDeviceId(deviceId, 'deviceId');
+    } catch (e) {
+      const err = new Error(e.message);
+      err.code = 'INVALID_DEVICE_ID';
+      throw err;
     }
     if (!publicKey || typeof publicKey !== 'string') {
-      throw new Error('publicKey is required');
+      const err = new Error('publicKey is required');
+      err.code = 'INVALID_PUBLIC_KEY';
+      throw err;
+    }
+    try {
+      extractRawPublicKey(publicKey, 'ed25519');
+    } catch (e) {
+      const err = new Error(`Invalid Ed25519 public key: ${e.message}`);
+      err.code = 'INVALID_PUBLIC_KEY';
+      throw err;
     }
 
     const now = new Date().toISOString();
     const existing = this.devices.get(deviceId);
+    if (existing && existing.publicKey !== publicKey) {
+      const err = new Error(`Public key conflict for already-registered device '${deviceId}'. Authenticated administrative revocation is required before re-registration.`);
+      err.code = 'PUBLIC_KEY_CONFLICT';
+      throw err;
+    }
     const record = {
       deviceId,
       publicKey,

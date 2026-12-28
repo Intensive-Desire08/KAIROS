@@ -267,6 +267,7 @@ int main(int argc, char* argv[]) {
         config.getHttpPort(),
         config.getFrontendPath()
     );
+    server.setHost(config.getHttpHost());
 
     bool serverStarted = false;
     try {

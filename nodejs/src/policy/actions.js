@@ -49,7 +49,11 @@ const { performance } = require('perf_hooks');
 const thresholds = require('./thresholds');
 const { AuditLedger } = require('./auditLedger');
 
-const HYBRID_SUITE = 'KAIROS-HYBRID-01';
+const { SUITE_CLASSIC_01 } = require('../crypto/classicProtocol');
+
+function isValidKeyFp(fp) {
+  return typeof fp === 'string' && /^[0-9a-f]{16}$/i.test(fp);
+}
 
 const noopLogger = {
   info: () => {},
@@ -88,16 +92,30 @@ class ActionExecutor {
     this.logger = deps.logger || noopLogger;
     this.auditLedger = deps.auditLedger || new AuditLedger();
     this._seenNonces = new Set();
+    this.maxSeenNonces = deps.maxSeenNonces || 5000;
     this._rotationLatenciesMs = [];
+    this.maxLatencySamples = deps.maxLatencySamples || 500;
     this._rotationLocks = new Set();
     this.rotationAckTimeoutMs = deps.rotationAckTimeoutMs !== undefined ? deps.rotationAckTimeoutMs : 3000;
     this.rotationMaxRetries = deps.rotationMaxRetries !== undefined ? deps.rotationMaxRetries : 2;
     this.rotationRetryDelayMs = deps.rotationRetryDelayMs !== undefined ? deps.rotationRetryDelayMs : 100;
   }
 
+  /**
+   * Conditional-safety boundary (C2-R §6):
+   * `_seenNonces` is a Gateway-side collision/reuse guard for Gateway-generated
+   * `rotationId` values ONLY — it is NOT an external replay-protection cache.
+   * Monotonic `targetEpoch` and endpoint `lastCommittedRotationId`/`lastAbortedRotationId`
+   * + epoch>=2 canonical transcript binding provide independent replay protection.
+   * Do NOT repurpose this FIFO set for externally supplied nonces without a security review.
+   */
   verifyReplayNonce(nonce) {
     if (!nonce || this._seenNonces.has(nonce)) {
       return false;
+    }
+    if (this._seenNonces.size >= this.maxSeenNonces) {
+      const oldest = this._seenNonces.values().next().value;
+      this._seenNonces.delete(oldest);
     }
     this._seenNonces.add(nonce);
     return true;
@@ -176,6 +194,9 @@ class ActionExecutor {
    */
   handlePrepareAck(authenticatedDeviceId, msg = {}) {
     const sessionId = msg.session_id || msg.sessionId;
+    if (this.sessionManager && this.sessionManager.isTombstoned && this.sessionManager.isTombstoned(sessionId)) {
+      return { accepted: false, reason: 'session_permanently_terminated' };
+    }
     const session = this.sessionManager ? this.sessionManager.getSession(sessionId) : null;
     if (!session) {
       return { accepted: false, reason: 'invalid_session' };
@@ -190,7 +211,7 @@ class ActionExecutor {
       return { accepted: false, reason: 'unauthorized_participant' };
     }
     const pending = session.pendingRotation;
-    if (!pending || pending.phase !== 'AWAITING_PREPARE_ACKS') {
+    if (!pending || (pending.phase !== 'PREPARING' && pending.phase !== 'AWAITING_PREPARE_ACKS')) {
       return { accepted: false, reason: 'no_matching_prepare_phase' };
     }
     if (msg.rotation_id !== pending.rotationId || Number(msg.epoch) !== pending.targetEpoch) {
@@ -214,15 +235,47 @@ class ActionExecutor {
     if (msg.status !== 'ok') {
       return { accepted: false, reason: 'invalid_ack_status' };
     }
+
+    // C3-03: Public key_fp is mandatory on ok prepare ACKs (equality check ONLY, not cryptographic proof)
+    if (msg.key_fp === undefined || msg.key_fp === null) {
+      return { accepted: false, reason: 'missing_key_fp' };
+    }
+    if (!isValidKeyFp(msg.key_fp)) {
+      return { accepted: false, reason: 'invalid_key_fp' };
+    }
+    const normalizedFp = msg.key_fp.toLowerCase();
+
     if (pending.prepareAcks[role]) {
       return { accepted: true, duplicate: true };
     }
+
+    const otherRole = role === 'source' ? 'target' : 'source';
+    if (
+      pending.prepareKeyFps &&
+      pending.prepareKeyFps[otherRole] !== null &&
+      pending.prepareKeyFps[otherRole] !== normalizedFp
+    ) {
+      this.auditLedger.append('rotate_key_fp_mismatch', sessionId, {
+        rotationId: pending.rotationId,
+        epoch: pending.targetEpoch,
+        deviceId: authenticatedDeviceId,
+      });
+      if (pending._resolveWaiter) {
+        pending._resolveWaiter({ ok: false, fpMismatch: true, deviceId: authenticatedDeviceId });
+      }
+      return { accepted: false, reason: 'key_fp_mismatch' };
+    }
+
     pending.prepareAcks[role] = true;
+    if (pending.prepareKeyFps) {
+      pending.prepareKeyFps[role] = normalizedFp;
+    }
     this.auditLedger.append('rotate_key_prepare_ack', sessionId, {
       rotationId: pending.rotationId,
       epoch: pending.targetEpoch,
       deviceId: authenticatedDeviceId,
       status: 'ok',
+      keyFp: normalizedFp,
     });
     if (pending.prepareAcks.source && pending.prepareAcks.target && pending._resolveWaiter) {
       pending._resolveWaiter({ ok: true });
@@ -235,6 +288,9 @@ class ActionExecutor {
    */
   handleCommitAck(authenticatedDeviceId, msg = {}) {
     const sessionId = msg.session_id || msg.sessionId;
+    if (this.sessionManager && this.sessionManager.isTombstoned && this.sessionManager.isTombstoned(sessionId)) {
+      return { accepted: false, reason: 'session_permanently_terminated' };
+    }
     const session = this.sessionManager ? this.sessionManager.getSession(sessionId) : null;
     if (!session) {
       return { accepted: false, reason: 'invalid_session' };
@@ -249,7 +305,12 @@ class ActionExecutor {
       return { accepted: false, reason: 'unauthorized_participant' };
     }
     const pending = session.pendingRotation;
-    if (!pending || pending.phase !== 'AWAITING_COMMIT_ACKS') {
+    if (
+      !pending ||
+      (pending.phase !== 'ENDPOINT_ACTIVATING' &&
+        pending.phase !== 'COMMIT_INCOMPLETE' &&
+        pending.phase !== 'AWAITING_COMMIT_ACKS')
+    ) {
       return { accepted: false, reason: 'no_matching_commit_phase' };
     }
     if (msg.rotation_id !== pending.rotationId || Number(msg.epoch) !== pending.targetEpoch) {
@@ -299,7 +360,7 @@ class ActionExecutor {
     const syncMsg = {
       type: 'session_sync',
       session_id: session.sessionId,
-      committed_epoch: session.keyEpoch || 1,
+      committed_epoch: session.committedEpoch || session.keyEpoch || 1,
       status: session.status,
       pending_rotation_id: pending ? pending.rotationId : null,
       pending_phase: pending ? pending.phase : null,
@@ -308,19 +369,25 @@ class ActionExecutor {
     };
     await this._safeNotify(authenticatedDeviceId, syncMsg);
 
-    // Re-deliver pending phase envelope/commit for the reconnecting participant
+    // Re-deliver pending phase trigger/commit for the reconnecting participant (NO encrypted_key!)
     if (pending) {
-      if (pending.phase === 'AWAITING_PREPARE_ACKS' && !pending.prepareAcks[role]) {
+      if ((pending.phase === 'PREPARING' || pending.phase === 'AWAITING_PREPARE_ACKS') && !pending.prepareAcks[role]) {
         await this._safeNotify(authenticatedDeviceId, {
-          type: 'key_rotate_prepare',
+          type: 'key_rotate_trigger',
           session_id: session.sessionId,
           rotation_id: pending.rotationId,
           epoch: pending.targetEpoch,
-          encrypted_key: role === 'source' ? pending.sourceEnvelope : pending.targetEnvelope,
+          target_epoch: pending.targetEpoch,
+          suite: SUITE_CLASSIC_01,
           reason: pending.reason,
           expires_at: new Date(pending.expiresAt).toISOString(),
         });
-      } else if (pending.phase === 'AWAITING_COMMIT_ACKS' && !pending.commitAcks[role]) {
+      } else if (
+        (pending.phase === 'ENDPOINT_ACTIVATING' ||
+          pending.phase === 'COMMIT_INCOMPLETE' ||
+          pending.phase === 'AWAITING_COMMIT_ACKS') &&
+        !pending.commitAcks[role]
+      ) {
         await this._safeNotify(authenticatedDeviceId, {
           type: 'key_rotate_commit',
           session_id: session.sessionId,
@@ -390,12 +457,44 @@ class ActionExecutor {
       return { success: false, error: err.message, error_code: 'INVALID_SESSION' };
     }
 
-    // Activate traffic barrier immediately before generating/staging new key
+    // Activate traffic barrier immediately — Gateway generates NO traffic keys.
     session.status = 'ROTATING';
-    const previousKey = session.sessionKey;
-    const currentEpoch = session.keyEpoch || 1;
+    const currentEpoch = session.committedEpoch || session.keyEpoch || 1;
     const targetEpoch = currentEpoch + 1;
-    const rotationId = `ROT-${crypto.randomBytes(6).toString('hex')}`;
+
+    // Generate rotation ID strictly from fail-closed EntropyPool (no crypto.randomBytes fallback)
+    let rotIdBytes;
+    const fetchRotEntropy = async () => {
+      if (!this.entropyPool || typeof this.entropyPool.getRandomBytes !== 'function') {
+        throw new Error('EntropyPool unavailable');
+      }
+      const b = await this.entropyPool.getRandomBytes(6);
+      if (!Buffer.isBuffer(b) || b.length !== 6) {
+        throw new Error('EntropyPool returned invalid rotation ID bytes');
+      }
+      return b;
+    };
+    try {
+      rotIdBytes = await fetchRotEntropy();
+    } catch (_err) {
+      try {
+        rotIdBytes = await fetchRotEntropy();
+      } catch (_err2) {
+        const s = this.sessionManager ? this.sessionManager.getSession(sessionId) : session;
+        if (s && s.status === 'ROTATING') s.status = 'active';
+        jsonLog(this.logger, 'error', 'action_failed', {
+          action: 'rotate_key',
+          session_id: sessionId,
+          error: 'Rotation ID generation failed',
+          error_code: 'ENTROPY_UNAVAILABLE',
+        });
+        this.auditLedger.append('rotate_key_failed', sessionId, {
+          error_code: 'ENTROPY_UNAVAILABLE',
+        });
+        return { success: false, committed: false, error: 'Rotation ID generation failed', error_code: 'ENTROPY_UNAVAILABLE' };
+      }
+    }
+    const rotationId = `ROT-${rotIdBytes.toString('hex')}`;
 
     const restoreActiveIfPresent = () => {
       const s = this.sessionManager ? this.sessionManager.getSession(sessionId) : session;
@@ -407,73 +506,12 @@ class ActionExecutor {
       }
     };
 
-    let newKey;
-    try {
-      newKey = this.entropyPool
-        ? await this.entropyPool.getRandomBytes(32)
-        : crypto.randomBytes(32);
-    } catch (_err) {
-      try {
-        newKey = this.entropyPool
-          ? await this.entropyPool.getRandomBytes(32)
-          : crypto.randomBytes(32);
-      } catch (_err2) {
-        restoreActiveIfPresent();
-        jsonLog(this.logger, 'error', 'action_failed', {
-          action: 'rotate_key',
-          session_id: sessionId,
-          rotation_id: rotationId,
-          error: 'Key generation failed',
-          error_code: 'ENTROPY_UNAVAILABLE',
-          retry_count: 1,
-        });
-        this.auditLedger.append('rotate_key_failed', sessionId, {
-          rotationId,
-          error_code: 'ENTROPY_UNAVAILABLE',
-        });
-        return { success: false, committed: false, rotationId, error: 'Key generation failed', error_code: 'ENTROPY_UNAVAILABLE' };
-      }
-    }
-
-    const sourceNonce = crypto.randomBytes(12).toString('hex');
-    const targetNonce = crypto.randomBytes(12).toString('hex');
-    if (!this.verifyReplayNonce(sourceNonce) || !this.verifyReplayNonce(targetNonce)) {
+    if (!this.verifyReplayNonce(rotationId)) {
       restoreActiveIfPresent();
       return { success: false, committed: false, rotationId, error: 'Nonce replay detected', error_code: 'NONCE_REPLAY' };
     }
 
-    let encryptedSource;
-    let encryptedTarget;
-    try {
-      encryptedSource = this.cryptoEngine
-        ? await this.cryptoEngine.hybridEncrypt(newKey, session.sourcePublicKey, {
-            suite: HYBRID_SUITE,
-            nonce: sourceNonce,
-          })
-        : newKey.toString('base64');
-      encryptedTarget = this.cryptoEngine
-        ? await this.cryptoEngine.hybridEncrypt(newKey, session.targetPublicKey, {
-            suite: HYBRID_SUITE,
-            nonce: targetNonce,
-          })
-        : newKey.toString('base64');
-    } catch (_err) {
-      restoreActiveIfPresent();
-      jsonLog(this.logger, 'error', 'action_failed', {
-        action: 'rotate_key',
-        session_id: sessionId,
-        rotation_id: rotationId,
-        error: 'Hybrid encryption failed',
-        error_code: 'HYBRID_ENCRYPTION_FAILED',
-      });
-      this.auditLedger.append('rotate_key_failed', sessionId, {
-        rotationId,
-        error_code: 'HYBRID_ENCRYPTION_FAILED',
-      });
-      return { success: false, committed: false, rotationId, error: 'Hybrid encryption failed', error_code: 'HYBRID_ENCRYPTION_FAILED' };
-    }
-
-    // Re-check session existence & revocation before sending prepare (D8)
+    // Re-check session existence & revocation before sending trigger (D8)
     const prePrepareSession = this.sessionManager ? this.sessionManager.getSession(sessionId) : session;
     if (!prePrepareSession) {
       this.auditLedger.append('rotate_key_failed', sessionId, {
@@ -508,14 +546,11 @@ class ActionExecutor {
     const pending = {
       rotationId,
       targetEpoch,
-      phase: 'AWAITING_PREPARE_ACKS',
-      newKey,
-      sourceNonce,
-      targetNonce,
-      sourceEnvelope: encryptedSource,
-      targetEnvelope: encryptedTarget,
+      phase: 'PREPARING',
+      commitDecisionMade: false,
       reason,
       prepareAcks: { source: false, target: false },
+      prepareKeyFps: { source: null, target: null },
       commitAcks: { source: false, target: false },
       deliveredPrepare: { source: false, target: false },
       deliveredCommit: { source: false, target: false },
@@ -529,39 +564,33 @@ class ActionExecutor {
     this.auditLedger.append('rotate_key_prepare', sessionId, {
       rotationId,
       targetEpoch,
-      suite: HYBRID_SUITE,
-      sourceNonce,
-      targetNonce,
+      suite: SUITE_CLASSIC_01,
       sourceDevice: prePrepareSession.sourceDevice,
       targetDevice: prePrepareSession.targetDevice,
     });
 
     const sendPrepare = async (onlyMissing = false) => {
-      const base = {
-        type: 'key_rotate_prepare',
+      const triggerMsg = {
+        type: 'key_rotate_trigger',
         session_id: sessionId,
         rotation_id: rotationId,
         epoch: targetEpoch,
+        target_epoch: targetEpoch,
+        suite: SUITE_CLASSIC_01,
         reason,
         expires_at: new Date(pending.expiresAt).toISOString(),
       };
       if (!onlyMissing || !pending.prepareAcks.source) {
-        const ok = await this._safeNotify(prePrepareSession.sourceDevice, {
-          ...base,
-          encrypted_key: encryptedSource,
-        });
+        const ok = await this._safeNotify(prePrepareSession.sourceDevice, triggerMsg);
         pending.deliveredPrepare.source = pending.deliveredPrepare.source || ok;
       }
       if (!onlyMissing || !pending.prepareAcks.target) {
-        const ok = await this._safeNotify(prePrepareSession.targetDevice, {
-          ...base,
-          encrypted_key: encryptedTarget,
-        });
+        const ok = await this._safeNotify(prePrepareSession.targetDevice, triggerMsg);
         pending.deliveredPrepare.target = pending.deliveredPrepare.target || ok;
       }
     };
 
-    // === PHASE 1: PREPARE ===
+    // === PHASE 1: PREPARING ===
     let prepareResult = { ok: false };
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (attempt > 0) {
@@ -587,7 +616,7 @@ class ActionExecutor {
       const waiterPromise = this._waitForAcks(pending, 'prepareAcks', ackTimeoutMs);
       await sendPrepare(attempt > 0);
       prepareResult = await waiterPromise;
-      if (prepareResult.ok || prepareResult.aborted || prepareResult.deviceError) {
+      if (prepareResult.ok || prepareResult.aborted || prepareResult.deviceError || prepareResult.fpMismatch) {
         break;
       }
     }
@@ -623,13 +652,19 @@ class ActionExecutor {
         !pending.prepareAcks.target ? stillActive.targetDevice : null,
       ].filter(Boolean);
 
-      // Keep old sessionKey intact; abort any participant that prepared
+      const abortReason = prepareResult.fpMismatch
+        ? 'key_fp_mismatch'
+        : prepareResult.deviceError
+          ? 'participant_error'
+          : 'prepare_ack_timeout';
+
+      // Phase 1 abort is safe (COMMIT_DECISION has NOT occurred): keep previous epoch active
       const abortMsg = {
         type: 'key_rotate_abort',
         session_id: sessionId,
         rotation_id: rotationId,
         epoch: targetEpoch,
-        reason: prepareResult.deviceError ? 'participant_error' : 'prepare_ack_timeout',
+        reason: abortReason,
       };
       if (pending.prepareAcks.source || pending.deliveredPrepare.source) {
         await this._safeNotify(stillActive.sourceDevice, abortMsg);
@@ -641,8 +676,9 @@ class ActionExecutor {
       stillActive.pendingRotation = null;
       stillActive.status = 'active';
 
-      const errorCode =
-        deliveredTo.length === 0
+      const errorCode = prepareResult.fpMismatch
+        ? 'KEY_FP_MISMATCH'
+        : deliveredTo.length === 0
           ? 'WEBSOCKET_SEND_FAILED'
           : ackedBy.length > 0
             ? 'PARTIAL_DELIVERY'
@@ -681,7 +717,7 @@ class ActionExecutor {
       };
     }
 
-    // === PHASE 2: COMMIT (traffic barrier stays ROTATING) ===
+    // === PHASE 2: COMMIT_DECISION (IRREVOCABLE — rollback forbidden from here) ===
     const commitSession = this.sessionManager.getSession(sessionId);
     if (!commitSession) {
       this.auditLedger.append('rotate_key_failed', sessionId, {
@@ -698,14 +734,20 @@ class ActionExecutor {
       };
     }
 
-    commitSession.previousKey = previousKey;
-    commitSession.keyEpoch = targetEpoch;
-    pending.phase = 'AWAITING_COMMIT_ACKS';
+    // Volatile in-memory COMMIT_DECISION (intentionally cleared on Gateway restart)
+    pending.commitDecisionMade = true;
+    pending.phase = 'ENDPOINT_ACTIVATING';
     pending.expiresAt = Date.now() + ackTimeoutMs * (maxRetries + 1) + retryDelayMs * maxRetries + 1000;
-    if (this.sessionManager) {
-      this.sessionManager.updateKey(sessionId, newKey);
-      this.sessionManager.incrementRotationCount(sessionId);
-    }
+    commitSession.committedEpoch = targetEpoch;
+    commitSession.keyEpoch = targetEpoch;
+    this.sessionManager.incrementRotationCount(sessionId);
+
+    this.auditLedger.append('rotate_key_commit_decision', sessionId, {
+      rotationId,
+      targetEpoch,
+      suite: SUITE_CLASSIC_01,
+      irrevocable: true,
+    });
 
     const sendCommit = async (onlyMissing = false) => {
       const msg = {
@@ -763,7 +805,8 @@ class ActionExecutor {
         });
         return {
           success: false,
-          committed: false,
+          committed: true,
+          commitIrrevocable: true,
           rotationId,
           error: 'Session revoked during commit phase',
           error_code: 'SESSION_INVALID_DURING_COMMIT',
@@ -779,73 +822,90 @@ class ActionExecutor {
         pending.commitAcks.target ? activeAtFail.targetDevice : null,
       ].filter(Boolean);
 
-      // Failed commit reconciliation -> terminate session and require re-authentication
+      // COMMIT_INCOMPLETE: irrevocable decision failed reconciliation -> permanent termination + tombstone
+      pending.phase = 'COMMIT_INCOMPLETE';
       this.sessionManager.terminateSession(sessionId);
-      const reauthMsg = {
-        type: 'reauthentication_required',
+      const termMsg = {
+        type: 'session_terminated_rotation_failed',
         session_id: sessionId,
+        rotation_id: rotationId,
+        epoch: targetEpoch,
         reason: 'rotation_reconciliation_failed',
       };
-      await this._safeNotify(activeAtFail.sourceDevice, reauthMsg);
-      await this._safeNotify(activeAtFail.targetDevice, reauthMsg);
+      await this._safeNotify(activeAtFail.sourceDevice, termMsg);
+      await this._safeNotify(activeAtFail.targetDevice, termMsg);
 
       this.auditLedger.append('rotate_key_reconciliation_failed', sessionId, {
         rotationId,
         targetEpoch,
+        state: 'COMMIT_INCOMPLETE',
         ackedBy,
         missing,
         terminated: true,
+        tombstoned: true,
       });
       jsonLog(this.logger, 'error', 'rotation_reconciliation_failed', {
         session_id: sessionId,
         rotation_id: rotationId,
         target_epoch: targetEpoch,
+        state: 'COMMIT_INCOMPLETE',
         missing,
         terminated: true,
       });
 
       return {
         success: false,
-        committed: false,
+        committed: true,
+        commitIrrevocable: true,
+        state: 'COMMIT_INCOMPLETE',
         terminated: true,
+        tombstoned: true,
         rotationId,
         keyEpoch: targetEpoch,
         ackedBy,
         missing,
-        error: 'Commit reconciliation failed; session terminated',
+        error: 'Commit reconciliation failed; session permanently terminated',
         error_code: 'COMMIT_RECONCILIATION_FAILED',
       };
     }
 
-    // Both participants confirmed commit -> clear barrier and finalize
+    // === COMPLETED: Both endpoints confirmed activation -> clear barrier ===
     const finalSession = this.sessionManager.getSession(sessionId);
     if (!finalSession) {
       return {
         success: false,
-        committed: false,
+        committed: true,
+        commitIrrevocable: true,
         rotationId,
         error: 'Session revoked right after commit ACKs',
         error_code: 'SESSION_INVALID_BEFORE_COMMIT',
       };
     }
+    const agreedKeyFp = pending.prepareKeyFps ? pending.prepareKeyFps.source : null;
+    if (agreedKeyFp) {
+      finalSession.keyFp = agreedKeyFp;
+    }
     finalSession.pendingRotation = null;
-    finalSession.previousKey = null;
     finalSession.status = 'active';
 
     const latencyMs = performance.now() - t0;
+    if (this._rotationLatenciesMs.length >= this.maxLatencySamples) {
+      this._rotationLatenciesMs.shift();
+    }
     this._rotationLatenciesMs.push(latencyMs);
     this.auditLedger.append('rotate_key_committed', sessionId, {
       rotationId,
       keyEpoch: targetEpoch,
-      suite: HYBRID_SUITE,
-      sourceNonce,
-      targetNonce,
+      suite: SUITE_CLASSIC_01,
+      state: 'COMPLETED',
+      ...(agreedKeyFp ? { keyFp: agreedKeyFp } : {}),
       latencyMs,
     });
     jsonLog(this.logger, 'info', 'key_rotated', {
       session_id: sessionId,
       rotation_id: rotationId,
       key_epoch: targetEpoch,
+      state: 'COMPLETED',
       committed: true,
       success: true,
     });
@@ -853,12 +913,13 @@ class ActionExecutor {
     return {
       success: true,
       committed: true,
+      state: 'COMPLETED',
       rotationId,
       keyEpoch: targetEpoch,
+      ...(agreedKeyFp ? { keyFp: agreedKeyFp } : {}),
       ackedBy: [finalSession.sourceDevice, finalSession.targetDevice],
       deliveredTo: [finalSession.sourceDevice, finalSession.targetDevice],
       missing: [],
-      encryptedKeys: { source: encryptedSource, target: encryptedTarget },
     };
   }
 

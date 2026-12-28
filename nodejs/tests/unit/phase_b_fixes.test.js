@@ -233,8 +233,8 @@ describe('Phase B fixes (D2, D4, D8)', () => {
         rotationRetryDelayMs: 0,
         webSocketServer: {
           notifyDevice: async (id, msg) => {
-            if (msg.type === 'key_rotate_prepare') {
-              exec.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
+            if (msg.type === 'key_rotate_trigger') {
+              exec.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok', key_fp: '0123456789abcdef' });
             } else if (msg.type === 'key_rotate_commit') {
               exec.handleCommitAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
             }
@@ -281,8 +281,8 @@ describe('Phase B fixes (D2, D4, D8)', () => {
         rotationRetryDelayMs: 0,
         webSocketServer: {
           notifyDevice: async (id, msg) => {
-            if (msg.type === 'key_rotate_prepare') {
-              exec.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
+            if (msg.type === 'key_rotate_trigger') {
+              exec.handlePrepareAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok', key_fp: '0123456789abcdef' });
             } else if (msg.type === 'key_rotate_commit') {
               exec.handleCommitAck(id, { session_id: msg.session_id, rotation_id: msg.rotation_id, epoch: msg.epoch, status: 'ok' });
             }
