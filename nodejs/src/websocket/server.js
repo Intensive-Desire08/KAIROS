@@ -397,14 +397,24 @@ class GatewayWebSocketServer {
 
       let result = { allowed: true, threat: null, actions: [] };
       if (this.pipeline) {
+        const activeSession =
+          this.sessionManager && typeof this.sessionManager.getSession === 'function'
+            ? this.sessionManager.getSession(sessionId)
+            : null;
+        const direction = activeSession && activeSession.sourceDevice === source ? 'outbound' : 'inbound';
+        const addr =
+          this.server && typeof this.server.address === 'function' ? this.server.address() : null;
+        const wsPort = addr && typeof addr === 'object' && addr.port ? addr.port : null;
+
         result = await this.pipeline.processTraffic({
           sessionId,
           source,
           target,
           sourceIP,
           byteLength: raw.length,
-          direction: 'inbound',
+          direction,
           protocol: 'websocket',
+          port: wsPort,
         });
       }
 
