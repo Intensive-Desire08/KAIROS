@@ -110,3 +110,140 @@ def test_analyze_plaintext_never_echoed_in_response(client):
         pytest.skip("Model not loaded — run training/train.py first")
     resp = client.post("/api/threat/analyze", json=VALID_PAYLOAD)
     assert "plaintext" not in resp.json()
+
+
+@pytest.mark.parametrize(
+    "features",
+    [
+        {
+            "data_length": 120,
+            "protocol": "websocket",
+            "packet_rate": 2.0,
+            "avg_packet_size": 120.0,
+            "destination_diversity": 1,
+            "failed_logins": 0,
+            "session_duration": 1.0,
+            "total_packets": 2,
+            "packet_size_entropy": 0.0,
+            "port_spread_count": 1,
+            "bidirectional_byte_ratio": 0.0,
+            "packet_iat_entropy": 0.0,
+        },
+        {
+            "data_length": 5,
+            "protocol": "websocket",
+            "packet_rate": 0.4,
+            "avg_packet_size": 5.0,
+            "destination_diversity": 1,
+            "failed_logins": 0,
+            "session_duration": 5.0,
+            "total_packets": 2,
+            "packet_size_entropy": 0.0,
+            "port_spread_count": 0,
+            "bidirectional_byte_ratio": 0.0,
+            "packet_iat_entropy": 0.0,
+        },
+        {
+            "data_length": 128,
+            "protocol": "websocket",
+            "packet_rate": 1.25,
+            "avg_packet_size": 128.0,
+            "destination_diversity": 1,
+            "failed_logins": 0,
+            "session_duration": 4.0,
+            "total_packets": 5,
+            "packet_size_entropy": 0.0,
+            "port_spread_count": 1,
+            "bidirectional_byte_ratio": 0.0,
+            "packet_iat_entropy": 0.0,
+        },
+    ],
+)
+def test_analyze_short_repeated_hello_messages_stay_green(client, features):
+    if not model_module.model_state.model_loaded:
+        pytest.skip("Model not loaded — run training/train.py first")
+    payload = {
+        "session_id": "sess_hello_regression",
+        "source": "SENSOR_001",
+        "target": "SENSOR_002",
+        "plaintext": "",
+        "features": features,
+    }
+    resp = client.post("/api/threat/analyze", json=payload)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["level"] == "green", f"Unexpected threat on benign Hello traffic: {body}"
+    assert body["attack_label"] is None
+
+
+@pytest.mark.parametrize(
+    "expected_label,features",
+    [
+        (
+            "DOS",
+            {
+                "data_length": 1400,
+                "protocol": "tcp",
+                "packet_rate": 2500.0,
+                "avg_packet_size": 64.0,
+                "destination_diversity": 2,
+                "failed_logins": 0,
+                "session_duration": 5.0,
+                "total_packets": 12500,
+                "packet_size_entropy": 0.8,
+                "port_spread_count": 2,
+                "bidirectional_byte_ratio": 25.0,
+                "packet_iat_entropy": 0.2,
+            },
+        ),
+        (
+            "PORT_SCAN",
+            {
+                "data_length": 64,
+                "protocol": "tcp",
+                "packet_rate": 45.0,
+                "avg_packet_size": 48.0,
+                "destination_diversity": 80,
+                "failed_logins": 0,
+                "session_duration": 15.0,
+                "total_packets": 675,
+                "packet_size_entropy": 2.1,
+                "port_spread_count": 180,
+                "bidirectional_byte_ratio": 2.8,
+                "packet_iat_entropy": 1.8,
+            },
+        ),
+        (
+            "BRUTE_FORCE",
+            {
+                "data_length": 320,
+                "protocol": "tcp",
+                "packet_rate": 22.0,
+                "avg_packet_size": 256.0,
+                "destination_diversity": 1,
+                "failed_logins": 28,
+                "session_duration": 60.0,
+                "total_packets": 1320,
+                "packet_size_entropy": 3.0,
+                "port_spread_count": 1,
+                "bidirectional_byte_ratio": 1.4,
+                "packet_iat_entropy": 1.9,
+            },
+        ),
+    ],
+)
+def test_analyze_attacks_still_detected_after_benign_widening(client, expected_label, features):
+    if not model_module.model_state.model_loaded:
+        pytest.skip("Model not loaded — run training/train.py first")
+    payload = {
+        "session_id": "sess_attack_regression",
+        "source": "attacker",
+        "target": "gateway",
+        "plaintext": "",
+        "features": features,
+    }
+    resp = client.post("/api/threat/analyze", json=payload)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["level"] in ("orange", "red"), f"Expected high threat for {expected_label}, got {body}"
+    assert body["attack_label"] == expected_label
