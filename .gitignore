@@ -154,6 +154,7 @@ config/local_*.json
 python/data/CIC IDS 2017/
 python/data/TrafficLabelling*/
 python/data/cic_ids_2017/*.csv
+python/data/captured/
 python/data/**/*.zip
 python/data/*.zip
 python/data/**/*.parquet
