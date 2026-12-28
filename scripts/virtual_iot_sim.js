@@ -21,10 +21,14 @@ const STORE_PATH = path.resolve(__dirname, 'data', 'virtual_devices.json');
 const HISTORY_PATH = path.resolve(__dirname, 'data', 'message_history.json');
 const SIM_LOG_PATH = path.resolve(__dirname, 'logs', 'virtual_iot_sim.log');
 
-function writeJsonAtomic(filePath, data) {
+function writeJsonAtomic(filePath, data, { mode } = {}) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+  const opts = mode !== undefined ? { encoding: 'utf8', mode } : { encoding: 'utf8' };
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), opts);
+  if (mode !== undefined && process.platform !== 'win32') {
+    fs.chmodSync(tmpPath, mode);
+  }
   fs.renameSync(tmpPath, filePath);
 }
 
@@ -100,7 +104,7 @@ class DeviceStore {
       _warning: 'DEVELOPMENT-ONLY STORAGE: Ed25519 private keys are stored in plaintext JSON. Use OS keystore/HSM in production.',
       nextSequence: this.nextSequence,
       devices: Object.fromEntries(this.devices.entries()),
-    });
+    }, { mode: 0o600 });
   }
 
   create(name, type = 'sensor', customId = null) {

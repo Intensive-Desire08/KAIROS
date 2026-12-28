@@ -86,6 +86,7 @@ nodejs/logs/
 
 # Generated/runtime data
 nodejs/data/blocklist.json
+scripts/data/virtual_devices.json
 
 # Python packages
 *.egg-info/
