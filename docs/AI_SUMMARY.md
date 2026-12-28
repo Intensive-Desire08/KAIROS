@@ -1,6 +1,12 @@
 # KAIROS — Comprehensive AI-Readable Project Summary
 
-> **Purpose:** This document is the master context file for KAIROS. It is intended for consumption by AI models, technical reviewers, and architects who need a complete understanding of the system without access to individual specification files. It describes the complete system design — hardware, cryptographic, gateway, ML, policy engine, and frontend — as a unified architecture.
+> **Purpose:** This document is the master context file for KAIROS. It is intended for consumption by AI coding assistants, technical reviewers, and architects who need an accurate, high-density understanding of the system without repeatedly reading hundreds of pages of specification files.
+>
+> **Baseline & Source Hierarchy (synchronized 2026-12-28):**
+> - **Authoritative specs (sources of truth):** `docs/Gateway.docx` (Module 2 — **Phase A Architecture Freeze, V1 Implementation Baseline**), `docs/Hardware Entropy.docx` (Module 1 — **Phase A C2/C3 Alignment, 2026-12-28**), `docs/ML and Engine.docx` (Module 3 — last modified 2026-09-05, pre-freeze with V1 §4.8 update), and `docs/Novelty Paper.docx` (research positioning — last modified 2026-09-22, pre-freeze).
+> - **Supplementary (non-authoritative for core architecture):** `docs/Frontend.docx` (Module 4 — last modified 2026-09-05, pre-freeze). Used here solely to verify the existing frontend summary in Section H and clearly separated from the four authoritative documents.
+> - **Baseline meaning:** *ARCHITECTURE FROZEN — V1 IMPLEMENTATION BASELINE* designates the approved V1 design for implementation. It does **not** imply that implementation, testing, or security certification is complete (**Phase B implementation of the frozen protocol has not yet started**).
+> - **Where pre-freeze text conflicts with the 2026-12-28 Phase A freeze** (e.g., RSA-OAEP, `ffi-napi` shared library, Gateway plaintext decryption, or V1 `KAIROS-HYBRID-01`), **the 2026-12-28 Phase A freeze wins.** Known residual discrepancies across the source DOCX files are cataloged in Section N.
 
 ---
 
@@ -8,944 +14,531 @@
 
 ### Identity
 
-**KAIROS** (*Adaptive AI-Powered Cryptographic Gateway Platform*) is a modular, edge-deployable security platform combining hardware-harvested pseudo-quantum entropy, AES-256-GCM cryptographic session management, ML-based network anomaly detection, and an adaptive policy engine into a unified system. The full title is the *Adaptive AI-Powered Cryptographic Gateway Platform*.
+**KAIROS** (*Adaptive AI-Powered Cryptographic Gateway Platform*) is a modular, edge-deployable security platform combining hardware-harvested optical ("PseudoQuantum") entropy, end-to-end `KAIROS-CLASSIC-01` authenticated encryption, ML-based network anomaly detection (metadata-only at the Gateway), and a Dynamic Threat Response Engine (DTRE) into a unified architecture.
 
 ### Core Problem and Motivation
 
-Conventional IoT and edge communication security relies on software-only random number generators for session key material and static, signature-based intrusion detection systems that are ineffective against zero-day and novel attack patterns. KAIROS addresses both limitations simultaneously:
+Conventional IoT and edge communication security often relies on software-only PRNGs for randomness and static, rule- or signature-based gateways that cannot adapt to novel behavior. KAIROS addresses three core problems simultaneously:
 
-1. **Entropy quality:** Software CSPRNGs seeded by OS entropy pools offer weaker guarantees than physical randomness sources. KAIROS harvests photon shot noise from reverse-biased photodiodes to produce hardware-origin random material for all cryptographic key operations.
-2. **Threat detection:** Static rule-based or signature-based systems cannot detect unknown attacks. KAIROS uses unsupervised anomaly detection (Isolation Forest) trained on benign traffic to flag behavioral deviations without requiring labeled attack signatures.
-3. **Adaptive response:** Most systems detect threats but respond with a fixed, blunt policy. KAIROS's Dynamic Threat Response Engine (DTRE) selects and executes tiered, proportionate security actions based on both threat score and confidence.
+1. **Entropy quality:** Software CSPRNGs lack a physical randomness source. KAIROS harvests optical fluctuations (including photon shot noise alongside unavoidable classical noise) from dual reverse-biased photodiodes on an ESP32 and feeds them through a host-side C++ entropy pool (`EntropyModule`, HTTP `:8080`) with automatic `OpenSSL RAND_bytes()` software fallback.
+2. **Threat detection:** Static signature-based systems miss unknown attacks. KAIROS uses unsupervised anomaly detection (**Isolation Forest** trained on benign traffic) — supplemented by rule-based labeling and a supervised **XGBoost** hybrid layer — to score behavioral deviations from network metadata.
+3. **Adaptive response & explainability:** Detection alone is not a complete response, and raw logs overwhelm non-specialist admins. KAIROS's **Dynamic Threat Response Engine (DTRE)** converts ML assessments into tiered, proportionate network and cryptographic posture actions (including key rotation, shortened session lifetimes, rate limiting, blocking, and forced re-authentication), paired with human-readable reporting.
 
 ### Primary Objectives
 
-- Provide cryptographically strong, hardware-seeded randomness for all session and key operations.
-- Mediate and secure all IoT device communication through an authenticated gateway.
-- Continuously evaluate network traffic for anomalies using lightweight ML inference (~2 ms per call).
-- Automatically enforce adaptive security policies in proportion to detected threat level.
-- Operate entirely headless as a set of REST/WebSocket services, with an optional SOC dashboard.
+- Supply hardware-assisted, statistically validated randomness through a unified `EntropyPool` HTTP service (`:8080`) for Gateway-owned random values (auth challenge nonces, rotation IDs, audit/session IDs, C5 WS upgrade tokens).
+- Mediate and monitor IoT device communication through an authenticated **relay Gateway** where **endpoints own all session traffic keys** and the Gateway **never decrypts application payloads**.
+- Continuously evaluate traffic using metadata-only ML inference with a `< 10 ms` latency target.
+- Automatically enforce adaptive, proportionate security policies (including irrevocable D10 two-phase key rotation) based on threat score, level, attack label, and optional confidence gating.
+- Operate headless-first via REST/WebSocket APIs on commodity edge hardware (ESP32 + laptop-class host), with an optional SOC dashboard (Module 4).
 
 ### Differentiating Characteristics
 
-- **Pseudo-quantum entropy at the physical layer:** Random material originates from optical shot noise (photodiode + LM358 op-amp differential circuit on an ESP32), not OS or hardware RNG fallbacks. The "pseudo-quantum" characterization is technically precise: photon arrival statistics are quantum-mechanical, but unavoidable thermal and amplifier noise coexist in the signal, making it a hybrid rather than an idealized pure QRNG.
-- **End-to-end entropy chain:** The entropy pipeline runs from physical quantum photon statistics → 4-bit differential extraction → UART framing → host-side whitening (Galois LFSR or SHA-256) → C++ circular FIFO pool → cryptographic key material. Every cryptographic primitive derives its randomness from this chain.
-- **Unsupervised zero-day-capable detection:** The Isolation Forest model requires no labeled attack data at training time. It learns the distribution of benign traffic and scores any deviation, enabling detection of previously unseen attack patterns.
-- **Layered response architecture:** Threat detection (Python/ML) and security response (Node.js/DTRE) are strictly separated services. The ML service makes no security decisions; the DTRE makes no ML inferences. This separation is enforced at the API boundary.
+- **Honest "PseudoQuantum" characterization:** The ESP32 + dual-photodiode + LM358L optical front end produces physical randomness with photon shot-noise contribution alongside classical thermal, op-amp, flicker, supply, quantization, ambient-light, and EM noise. The project explicitly does **not** claim pure/provable/certified QRNG status, NIST SP 800-90B compliance, or FIPS 140-3 validation.
+- **Zero-decryption Gateway relay (`KAIROS-CLASSIC-01`):** Under the 2026-12-28 Phase A freeze, endpoints perform Ed25519-authenticated ephemeral X25519 handshakes, derive directional keys via HKDF-SHA-256, and exchange AES-256-GCM ciphertext with AAD binding and replay protection. The Gateway relays original ciphertext, nonce/seq, and tag unchanged and extracts outer metadata only for ML/policy evaluation.
+- **Decoupled detection vs. response:** Threat detection (Python/FastAPI ML Service, `:5000`) and policy execution (Node.js DTRE inside the Gateway, `:3000`) are strictly separated. ML never makes security decisions; DTRE never runs ML inference.
+- **System-level integration novelty:** Novelty lies in combining ML-driven threat assessment, dynamic network **and cryptographic** session posture adaptation, hardware-assisted entropy, lightweight edge deployment, and human-readable reporting in one feedback loop — not in inventing a new cipher or ML algorithm.
 
 ---
 
 ## B. Overall System Architecture
 
-KAIROS is organized into four numbered modules that interact through explicit API contracts:
+KAIROS is organized into four numbered modules with explicit API contracts and ownership boundaries:
 
 ```
-[ESP32 Hardware — GPIO 34/35 Continuous DMA ADC @ 60 kHz]
-        │  UART 921,600 baud — 66-byte frames [0xAA][0x55][64B]
+[Module 1 (HW): ESP32 DevKit V1 — Dual Photodiodes + LM358L — GPIO 34/35 (ADC1)]
+        │  USB UART 921,600 baud (8N1) — see Section N for 66B vs legacy 2B spec note
         ▼
-[Module 1: C++ Entropy Module — EntropyModule.exe — :8080]
-        │  REST: /entropy, /keygen, /encrypt, /decrypt, /test, /status
-        │  Subprocess pipe (stdin/stdout JSON)
-        ├──────────────────────────────► [Python NIST STS Analyzer]
+[Module 1 (SW): C++ Entropy Service — EntropyModule.exe — HTTP :8080]
+        │  • Manages ESP32 hardware source + internal OpenSSL RAND_bytes() fallback
+        │  • REST: GET /entropy?bytes=N, GET /health, GET /status (+ /keygen,/encrypt,/decrypt,/test,/settings,/reseed)
+        │  • Subprocess pipe (stdin raw bytes / stdout JSON) ──► [Python NIST SP 800-22 Analyzer]
         │
-        │  HTTP POST /api/threat/analyze (localhost only)
-        ├──────────────────────────────► [Module 3: Python ML Service — :5000]
-        │                                       │
-        │◄───── { threat_score, level,           │
-        │         confidence, attack_label } ────┘
+        │  HTTP localhost (EntropyClient, allowFallback=false, 3000 ms timeout)
+        │  Gateway nonces/IDs/C5 tokens ONLY (NOT exposed to IoT endpoints in V1)
+        ▼
+[Module 2: Node.js Cryptographic Gateway — :3000 (Express REST + ws WebSocket)]
+        │  • Ed25519 device auth + C5 single-use WS upgrade tokens (Authorization: Bearer)
+        │  • Relays E2E KAIROS-CLASSIC-01 handshake, D10 rotation & ciphertext UNCHANGED
+        │  • NEVER holds endpoint traffic keys or decrypts application payloads
+        │  • Extracts OUTER METADATA ONLY
         │
-        │  Policy dispatch (to Node.js DTRE)
-        ├──────────────────────────────► [Module 3: Node.js DTRE — :3000]
+        ├──► HTTP POST http://127.0.0.1:5000/api/threat/analyze (timeout 1000 ms)
+        │       [Module 3 (ML): Python FastAPI Service — :5000]
+        │       ◄── { threat_score, level, confidence, attack_label, timestamp }
         │
-        │  WebSocket + REST
-        └──────────────────────────────► [Optional: Module 4 — React SOC Dashboard]
+        ├──► In-process library call: engine.evaluate(threatData, sessionContext)
+        │       [Module 3 (DTRE): nodejs/src/policy/* + SHA-256 auditLedger.js]
+        │       (Actions: rotate_key [D10], reduce_lifetime, rate_limit, block_ip,
+        │        force_re_auth, verbose_logging, alert_admin, full_session_reset)
+        │
+        └──► REST / dashboard APIs (Supplementary; no browser WS in V1 per C5 freeze)
+                [Optional: Module 4 — React/TS SOC Dashboard]
 ```
 
-### Module Responsibilities
+### Module Responsibilities, Status & Ownership
 
-| Module | Name | Runtime | Port | Responsibility |
-|--------|------|---------|------|----------------|
-| **Module 1 (HW)** | ESP32 Firmware | Arduino C++ on ESP32 | UART | Raw entropy harvesting and framing |
-| **Module 1 (SW)** | Entropy Pool & Crypto Core | C++17 | 8080 | Entropy accumulation, whitening, AES-256-GCM, key generation, REST API |
-| **Module 2** | Gateway Router & Session Manager | C++ / Node.js (spec) | 3000 | Device registration, session lifecycle, traffic monitoring, ML+DTRE orchestration |
-| **Module 3 (ML)** | ML Threat Detection Service | Python 3.11 / FastAPI | 5000 | Network feature evaluation → threat score, level, confidence, attack label |
-| **Module 3 (DTRE)** | Dynamic Threat Response Engine | Node.js (ESM/CommonJS) | (embedded in Gateway) | Policy evaluation → ordered action descriptors |
-| **Module 4** | SOC Dashboard | React 18 / Vite | (static) | Security operations visualization and administrative interface |
+| Module | Name | Runtime / Port | Responsibility | V1 Status & Ownership (2026-12-28) |
+|--------|------|----------------|----------------|------------------------------------|
+| **Module 1 (HW)** | ESP32 Firmware (`hardware/PQHardware.ino`) | Arduino C++ on ESP32 / UART | Raw optical entropy sampling, XOR-nibble extraction, serial framing, status LEDs | Implemented & verified |
+| **Module 1 (SW)** | Entropy Service (`EntropyModule.exe`) | C++17 / HTTP `:8080` | `EntropyPool` circular FIFO, `SerialEntropySource` + `OpenSSLEntropySource` fallback, REST API, NIST analyzer invocation | Implemented & verified (`HostDRBG.cpp` and `HybridKEM.cpp` compiled, **0 callers / unwired**) |
+| **Module 2** | Cryptographic Gateway (`nodejs/`) | Node.js v18+ / Express + `ws` / `:3000` | Device registry, Ed25519 challenge-auth, C5 WS tokens, session metadata, E2E handshake & ciphertext relay, D10 coordination, metadata feature extraction, ML client, DTRE host | **Phase A Architecture Frozen**; core server/CLI/pipeline/DTRE implemented & tested (6/6 suites, 55/55 Jest tests, 2026-12-27); **Phase B protocol implementation NOT yet started** |
+| **Module 3 (ML)** | ML Threat Detection Service (`python/`) | Python 3.9+ / FastAPI / `127.0.0.1:5000` | Stateless inference → `threat_score`, `level`, `confidence`, `attack_label` | **Owned by external ML team member**; Gateway-side contract tested with mocks; live E2E pending ML team completion |
+| **Module 3 (DTRE)** | Dynamic Threat Response Engine (`nodejs/src/policy/`) | Node.js (in-process library) | Policy evaluation (`engine.js`), action execution (`actions.js`), blocklist, rate limiter, SHA-256 audit ledger | Unit-verified (`lock_account` = intentional no-op hook in Module 3) |
+| **Module 4** | SOC Dashboard & Reporting | React 18 / TS / Vite (static) | Public SOC dashboard, button-driven admin terminal, template reports, rule-based chatbot | **Outside current implementation ownership** (`Frontend.docx` supplementary, pre-Phase-A) |
 
 ### Inter-Module Trust Boundaries
 
-- The ML service (`127.0.0.1:5000`) accepts connections from localhost only. No authentication is required between the gateway and ML service; the trust boundary is the loopback interface.
-- The Entropy Module (`0.0.0.0:8080`) exposes its REST API to any configured client. The Gateway is its primary consumer.
-- The DTRE is a pure decision logic library that receives ML output and returns action descriptors; it does not independently network-connect.
-- The frontend never communicates with the ML service or entropy module directly; all communication routes through the gateway layer.
+- **Physical boundary:** ESP32 + dual-photodiode + LM358L circuit over dedicated USB UART (921,600 baud, point-to-point).
+- **Entropy boundary (`:8080`):** Gateway calls `http://127.0.0.1:8080` exclusively via `EntropyClient`. Direct IoT endpoint access to `:8080` is **excluded in V1**. Module 1 owns source selection (`hardware` vs `openssl`); Gateway does not choose.
+- **ML loopback boundary (`127.0.0.1:5000`):** Accepts localhost only; no authentication. Trust boundary is process/loopback isolation.
+- **Gateway boundary (`0.0.0.0:3000`):** Single entry point for IoT devices. Devices authenticate via Ed25519 challenge-response and present a single-use C5 Bearer token on WebSocket upgrade. No device can reach `:5000` or `:8080` directly.
+- **Cryptographic trust boundary (End-to-End):** Endpoints own all session traffic keys; the Gateway is **untrusted for application payload confidentiality** and relays ciphertext unchanged.
+- **Frontend boundary:** Communicates only with the Gateway API; never contacts ML or Entropy services directly. **No browser WebSocket clients exist in V1** (if added in Phase E, use `HttpOnly, Secure, SameSite=Strict` cookies over HTTPS).
 
 ---
 
 ## C. Hardware and Entropy Generation
 
-### Physical Architecture
+### Physical Architecture & Frozen BOM (`Hardware Entropy.docx` §3)
 
-The entropy subsystem consists of two reverse-biased photodiodes connected to an ESP32 development board via an LM358 dual op-amp. The LM358 provides differential amplification and a stable voltage reference (`Vref`). The two photodiode channels are connected to ESP32 GPIO 34 (`ADC1_CHANNEL_6`) and GPIO 35 (`ADC1_CHANNEL_7`).
+Two physically separate optical transimpedance channels feed ESP32 ADC1:
 
-### Sampling Methodology
+| Component | Qty | Frozen Value / Type | Role |
+|-----------|-----|---------------------|------|
+| ESP32 DevKit V1 | 1 | Classic ESP32 | ADC1 sampling + UART streaming (dedicated; no Wi-Fi/BT/sleep/commands) |
+| LM358L dual op-amp | 1 | DIP-8, single-supply 3.3 V | Transimpedance amplification (Channel A: pins 1–3; Channel B: pins 5–7) |
+| Photodiodes | 2 | Two-terminal transparent, reverse-biased | Cathode to +3.3 V, anode → 390 kΩ → LM358 IN− (pins 2, 6) |
+| Resistors (input + feedback) | 4 | 390 kΩ | 2 input + 2 feedback (chosen to avoid dim-signal loss or bright saturation) |
+| Resistors (Vref divider) | 2 | 150 kΩ | Midpoint reference `Vref ≈ 1.65 V` to LM358 IN+ (pins 3, 5) |
+| Ceramic capacitor | 1 | 0.1 µF | `Vref` stabilization to GND (**no** output capacitor — tested and removed because it slowed fast fluctuations) |
 
-The ESP32 operates its hardware SAR ADC1 in **Continuous DMA Mode** at 60 kHz. This entirely eliminates CPU-polling (`analogRead()`) latency (~45 µs per call). The DMA engine fills a 256-byte frame buffer autonomously; the CPU reads completed frames from RAM. Both channels are sampled alternately; when a matched pair of readings arrives:
+- **MCU Pins:** `GPIO 34` (`ADC1_CH6`) = Channel 1; `GPIO 35` (`ADC1_CH7`) = Channel 2 (input-only; ADC1 chosen because ADC2 conflicts with Wi-Fi); `GPIO 4` = green LED (active high); `GPIO 5` = red LED (active high, updated independently ~every 100 ms so LED activity never perturbs the serial stream).
+- **Explicitly excluded:** No inductor, no output capacitor, no photodiode pull-down resistor, no external ADC.
+- **Firmware file:** `hardware/PQHardware.ino` (Arduino C++). *(Note: prior summary listed `hardware/hardware.ino` and a GPIO 25 pause button — GPIO 25 is **not** in `Hardware Entropy.docx` §4.3; see Section N.)*
+- **Design constraints (frozen):** No cryptographic hashing on ESP32, no Wi-Fi/BLE/network, no persistent storage, no host→ESP32 command channel, no statistical tests in firmware, no escaping of `0xAA` in payload.
 
-```
-noiseNibble = (val1 XOR val2) AND 0x0F
-```
+### Sampling, Extraction & Serial Framing
 
-This 4-bit differential extraction exploits the statistical independence of shot noise across the two photodiodes. Two nibbles are combined into one byte. When 64 bytes accumulate, a 66-byte framed packet is transmitted:
+- **Updated DMA / 4-bit XOR-nibble design (`Hardware Entropy.docx` §§2.1, 4.4, 4.6, 4.8, 5.1, 5.3, 10.1, 13.3):**
+  - ESP32 ADC1 Continuous DMA Mode at 60 kHz (sampling CH6/CH7 sequentially via ADC1 multiplexer).
+  - Differential extraction on matched DMA pairs: `noiseNibble = (val1 XOR val2) AND 0x0F`; two nibbles packed into one byte.
+  - Serial link: USB UART **921,600 baud, 8-N-1, no flow control**, unidirectional ESP32 → host.
+  - Frame format: **66-byte framed packets `[0xAA][0x55][64 bytes payload]`**.
+- **Legacy text warning:** `Hardware Entropy.docx` still contains uncleaned older paragraphs describing **2-byte `[0xAA][DATA_BYTE]`** frames and **single-bit LSB equal-pair discard** (max ~5,760 B/s payload on 2-byte framing). See Section N for exact discrepancy locations.
 
-```
-Frame: [0xAA][0x55][64 bytes raw payload]
-```
+### Host-Side Entropy Pipeline & `EntropyPool` (`Hardware Entropy.docx` §§6–7)
 
-Output rate: 921,600 baud (8N1), yielding continuous entropy delivery to the host. A button on GPIO 25 provides hardware pause/resume with 200 ms debounce; during pause, the DMA buffer is actively drained to prevent stale data accumulation. Diagnostic LEDs on GPIO 4 (green) and GPIO 5 (red) tap the stream without additional ADC reads.
+- **Interface & classes:** `IEntropySource` abstract contract implemented by:
+  - `SerialEntropySource`: Boost.Asio cross-platform serial I/O, sliding-window sync recovery, mutex-serialized reads, source type `"hardware"`, name `"ESP32 Hardware TRNG (Dual Photodiode)"`. (Self-corrects on `0xAA` payload false sync; throws `EntropyException` prefixed `"Entropy Error: "` on timeout/I/O error.)
+  - `OpenSSLEntropySource`: Software fallback via `OpenSSL RAND_bytes()`, source type `"openssl"`, name `"OpenSSL RAND_bytes"`.
+  - `EntropyCollector`: Modes `"auto"` (default), `"hardware"`, `"openssl"`. Switches to OpenSSL on `initialize()` failure, `isAvailable()==false`, consecutive timeouts > `STARVATION_RETRY_LIMIT`, or `EntropyException`.
+  - `EntropyPool`: Thread-safe circular buffer (`mutex`, `cv`, `refillCV`, background collection thread). In-memory only (not persisted). Refills when `count < refillThreshold`. Blocking `getEntropy(n)` / `getByte()` and non-blocking `tryGetEntropy()`.
+- **Conditioning & whitening (host-side):** Runtime-selectable whitening (e.g., fast **Galois LFSR** poly `0x80200003` vs. **SHA-256 conditioning** — referenced in `Hardware Entropy.docx` §6.8 and §10.5 `EntropyCLI` description). Conditioning does **not** create entropy absent from the input.
+- **Configuration (`config/backend_config.json`, `Hardware Entropy.docx` §7.2):**
+  - `serial`: `port="COM3"`, `baud_rate=921600`, `timeout_ms=5000` *(note: §5.15 lists `READ_TIMEOUT_MS` 100–1000 ms)*.
+  - `entropy`: `source="auto"`, `pool_buffer_size=4096`, `pool_refill_threshold=2048` *(see Section N: `Gateway.docx` §4.5 diagram shows 64 KB; prior `AI_SUMMARY` listed 8,192 / 4,096)*.
+  - `http`: `port=8080`.
+  - `analysis`: `test_mode="quick"`, `test_size=1024`.
+- **Logging (`config/logging_config.json`):** `logs/backend.log`, JSON lines to file, human-readable to console.
 
-### Host-Side Entropy Pipeline
+### Phase A Freeze — C2 & C3 Alignment (`Hardware Entropy.docx` §6.8.1, 2026-12-28)
 
-The C++ `SerialEntropySource` class (using Boost.Asio for cross-platform async serial I/O) receives the 66-byte frames from the ESP32. On Windows, `DTR/RTS` lines are explicitly disabled to prevent the ESP32 auto-reset triggered by serial port open/close events. Port health is checked non-invasively via `ClearCommError` (Windows `COMSTAT.cbInQue`) to avoid resetting the hardware.
+1. **Unified `EntropyPool` HTTP interface (C2):** `EntropyModule.exe` (`http://127.0.0.1:8080`) is the Gateway's **sole entropy provider**. Gateway calls `GET /entropy?bytes=N`, `GET /health`, `GET /status` via `nodejs/src/crypto/entropyClient.js`. **No `ffi-napi`, `.so`, or `.dll` binding is used.**
+2. **Physical entropy ≠ software fallback:** ESP32 photodiode shot noise and `OpenSSL RAND_bytes()` are **distinct, non-equivalent** sources. Telemetry (`source_type`, `available_bytes`, `buffer_size`, `whitening_algorithm`) must report the active source accurately.
+3. **Strict fail-closed client:** `entropyClient.js` defaults to `allowFallback: false` and `timeout_ms: 3000`. Unreachable service, timeout, HTTP error, invalid JSON, invalid base64, or byte-length mismatch **throws** rather than silently substituting randomness unless `allowFallback: true` is explicitly configured.
+4. **Scope exclusion (C3):** Direct IoT endpoint access to `:8080` is excluded in V1. Gateway consumes entropy **only** for Gateway-owned random values (auth challenge nonces, rotation IDs, audit/session IDs, C5 WS tokens) — **never** for endpoint E2E session traffic keys.
+5. **`HostDRBG` status:** `backend/src/crypto/HostDRBG.h` and `HostDRBG.cpp` are **compiled into `EntropyModule` with ZERO callers** (compiled, **NOT wired**). Per C2, no unnecessary new `HostDRBG` wiring is added. `Encryptor.cpp` calls `OpenSSL RAND_bytes()` for IVs; `KeyGenerator.cpp` draws from `EntropyPool` with `RAND_bytes()` fallback.
+6. **`HybridKEM` status:** `backend/src/crypto/HybridKEM.h` and `HybridKEM.cpp` are **compiled with ZERO callers** in `backend/src/`. Only X25519 keygen/derive helpers and a non-standard unframed SHA-256 combiner exist; `isMlKem768Supported()` only probes OpenSSL via `EVP_PKEY_CTX_new_from_name(nullptr, "ML-KEM-768", nullptr)`. ML-KEM-768 keygen/encap/decap are **NOT implemented** (deferred to Phase F).
 
-Upon receiving each frame, the 64-byte payload is whitened by one of two algorithms selected at runtime:
+### Statistical Validation & Claim Boundaries (`Hardware Entropy.docx` §§1.4, 8, 13.1)
 
-| Whitening Algorithm | Mechanism | Output Rate |
-|--------------------|----------|------------|
-| **Galois LFSR** (default) | 32-bit LFSR, polynomial `0x80200003` (taps 32/22/2/1), XOR-mask each payload byte | ~14.7 KB/s |
-| **NIST SP 800-90B SHA-256** | SHA-256 applied per 64-byte block → 32 whitened output bytes | ~7.3 KB/s |
-
-Whitening algorithm selection is switchable at runtime via `POST /settings`. The LFSR seed is `0x01` (non-zero initial state). SHA-256 whitening reduces throughput by half but satisfies NIST SP 800-90B conditioning requirements more rigorously.
-
-### Entropy Pool
-
-The `EntropyPool` is an 8,192-byte thread-safe circular FIFO implemented in C++. A background collection thread continuously draws from the active `IEntropySource`, using a refill threshold of 4,096 bytes. When the pool reaches capacity, new bytes overwrite old ones (circular overwrite), preventing serial backpressure. The pool maintains a 1-second sliding-window throughput metric (`current_speed_bps`).
-
-### Fallback Architecture
-
-If the ESP32 is unplugged, paused, or communication is interrupted for more than 1,200 ms, `SerialEntropySource::isAvailable()` returns `false` and `EntropyCollector` automatically switches to `OpenSSLEntropySource` (backed by `RAND_bytes()`). Reconnect hysteresis prevents flip-flopping. This ensures uninterrupted gateway operation without physical hardware.
-
-### Statistical Validation
-
-The Python `analyzer/` module provides three test modes against the entropy stream:
-
-- **Quick mode:** 5 fundamental tests — Monobit Frequency, Block Frequency, Runs, Longest Run of Ones, Byte Distribution.
-- **Full mode:** 8 NIST SP 800-22 tests including Serial, Approximate Entropy, and Cumulative Sums.
-- **Exhaustive mode:** 100 independent runs per test; evaluates per-test p-value proportions (pass rate ≥ 0.96 using chi-square goodness-of-fit) and 10-bin p-value uniformity (Kolmogorov-Smirnov, threshold p_T ≥ 0.0001), as specified in NIST SP 800-22 Section 4.2.2.
-
-The analyzer is invoked as a subprocess; the C++ backend pipes raw bytes to `stdin` and receives JSON-structured results on `stdout`.
-
----
-
-## D. Cryptographic Architecture
-
-All cryptographic operations are implemented in C++17 using the OpenSSL library (EVP API).
-
-### AES-256-GCM Authenticated Encryption
-
-The `Encryptor` class implements AES-GCM for all payload encryption. Key characteristics:
-
-- **Mode:** AES-256-GCM (32-byte key, 12-byte recommended IV, 16-byte authentication tag).
-- **IV generation:** `RAND_bytes()` from OpenSSL (or the entropy pool, depending on context). Each encryption call generates a fresh IV.
-- **AAD support:** Additional Authenticated Data can be passed to bind context metadata to the ciphertext without encrypting it.
-- **Tag verification:** `EVP_DecryptFinal_ex()` enforces authentication tag verification atomically on decryption. Authentication failure throws immediately.
-- **Key sizes:** Supports 128-bit (16B), 192-bit (24B), and 256-bit (32B) keys, though 256-bit is the configured default.
-
-The REST API exposes encrypt/decrypt via `POST /encrypt` and `POST /decrypt`, accepting Base64-encoded data and hex-encoded keys.
-
-### Key Generation
-
-The `KeyGenerator` class provides:
-
-- **Random key generation:** Draws 32 bytes directly from the `EntropyPool` (hardware-seeded when available; OpenSSL fallback otherwise). Used for AES session keys and IV generation.
-- **Password-based key derivation:** PBKDF2-HMAC-SHA256 via `PKCS5_PBKDF2_HMAC()`. Default: 100,000 iterations, 32-byte output, minimum 16-byte salt. Used for passphrase-derived keys exposed via the `/keygen` endpoint with `type=password`.
-- **Salt and nonce generation:** Also sourced from the entropy pool.
-
-### SHA-256 Hashing
-
-The `Hasher` class provides SHA-256 digest computation via OpenSSL for checksum verification and data integrity.
-
-### Hybrid Key Establishment (V1 Fixed Suite: `KAIROS-HYBRID-01`)
-
-The Gateway specification (`docs/Gateway.docx`) adopts **`KAIROS-HYBRID-01`** (a project-defined fixed V1 suite identifier) for session key establishment, superseding earlier RSA-OAEP descriptions:
-
-- **Classical key agreement:** Ephemeral **X25519** key agreement (fresh ephemeral key pairs generated via the host DRBG).
-- **Post-quantum KEM:** **ML-KEM-768** (NIST FIPS 203) for post-quantum key establishment.
-- **Hybrid KDF & authentication:** X25519 and ML-KEM-768 shared secrets are combined using a standard hybrid KDF/combiner binding the handshake transcript and context. Endpoint authentication and the exact hybrid handshake protocol are an open design decision (TLS 1.3 / PHA remains excluded unless separately approved).
-- **Packet encryption:** **AES-256-GCM** with unique nonces per encryption and separate replay protection. **SHA-256** is used for entropy conditioning/whitening and the tamper-evident DTRE audit ledger (not for encryption).
-- **Rotation & audit:** `ActionExecutor.rotateSessionKey()` is instrumented for median, P95, and P99 rotation latency and per-session overhead against a static-policy baseline. DTRE actions are recorded in a lightweight SHA-256-chained, tamper-evident audit ledger.
-- **Scope & roadmap:** Multi-suite cryptographic agility (e.g., `KAIROS-HYBRID-02` with ChaCha20-Poly1305) is deferred to **V2**; gateway self-protection (DoS/DDoS, auth flooding, resource exhaustion, tampering) is deferred to **End-of-V1**; federated learning is a **V3** possibility only (V1 retains centralized ML with an expanded 12–14-feature vector).
-
-### Session Key Lifecycle
-
-Session keys carry threat-level-dependent lifetimes managed by the DTRE:
-
-| Threat Level | Default Session Key Lifetime |
-|-------------|------------------------------|
-| GREEN | 300 seconds |
-| YELLOW | 300 seconds |
-| ORANGE | 60 seconds |
-| RED | 30 seconds |
-
-Key rotation is triggered by the DTRE's `rotate_key` action (on ORANGE or RED). At extreme threat (score > 0.85, level = RED), a full session reset terminates all sessions for the offending devices and clears their device registry entries.
+- **Python analyzer (`analyzer/entropy_analyzer.py`, `analyzer/nist_tests.py`):** Invoked on demand by C++ backend as a subprocess (`--mode <quick|full> --size <N>`, raw binary on `stdin`, JSON on `stdout`, exit 0 on success). Never runs in the real-time path, never halts entropy generation, and never triggers OpenSSL fallback (fallback is driven strictly by serial availability).
+- **Criteria (§8.8):** Individual test p-value `≥ 0.01`; passing proportion `≥ 96%`. *(Prior `AI_SUMMARY` also noted an exhaustive 100-run KS uniformity histogram in `EntropyCLI.exe` — referenced qualitatively in §10.5.)*
+- **Mandatory claim boundaries (§13.1):**
+  - **Use:** *"PseudoQuantum entropy source"*, *"optical fluctuations conditioned for entropy extraction"*, *"statistically validated / analyzer-passing entropy"*.
+  - **Do NOT claim:** "true/provably quantum randomness", "certified QRNG", "NIST SP 800-90B compliant", "FIPS 140-3 validated", "information-theoretically secure", or "immune to optical injection". Passing NIST SP 800-22 tests is reported as **observed test results only** — not certification or proof of min-entropy rate.
 
 ---
 
-## E. Gateway Architecture
+## D. Cryptographic Architecture (V1 Frozen Baseline: `KAIROS-CLASSIC-01`)
 
-The Gateway is the central mediation and security boundary layer of KAIROS.
+> **Phase A Freeze (2026-12-28):** V1 uses classical end-to-end suite **`KAIROS-CLASSIC-01`** exclusively. Both legacy **RSA-OAEP** and post-quantum **`KAIROS-HYBRID-01`** (X25519 + ML-KEM-768) are **NOT** part of V1 (`KAIROS-HYBRID-01` is explicitly **deferred to Phase F**).
 
-### Specification vs. Current State
+### Primitives Summary (`Gateway.docx` §§2.3, 5.1–5.8)
 
-The Gateway is fully specified in `docs/Gateway.docx` and its architecture is reflected in the DTRE codebase (`nodejs/src/policy/`), configuration (`nodejs/config/config.json`), and the REST API contract defined by the Entropy Module (`backend/src/WebServer.cpp`). The C++ Entropy Module (`EntropyModule.exe`) functions as the embryonic gateway service on port 8080, providing entropy and crypto endpoints. The full gateway routing, session management, and inter-module wiring constitutes the next development phase.
+| Role | Primitive / Standard | Size / Detail | Executed On |
+|------|---------------------|---------------|-------------|
+| Identity Authentication | **Ed25519** (RFC 8032) | Raw 32-byte public keys in transcripts (never PEM) | Endpoints (sign) & Gateway (verify identity) |
+| Ephemeral Key Agreement | **X25519** (RFC 7748) | Raw 32-byte ephemeral public keys; **reject all-zero shared secret** (`0x00*32`) in constant time (RFC 7748 §6.1) | **Endpoints only** |
+| Key Derivation | **HKDF-SHA-256** (RFC 5869) | Full Extract-and-Expand with domain-separated labels | **Endpoints only** |
+| Transcript & Audit Hashing | **SHA-256** | Handshake transcript `T`, HKDF salt, Module 1 conditioning, DTRE tamper-evident audit ledger (**never** for encryption) | Endpoints / Module 1 / Gateway ledger |
+| Authenticated Encryption (E2E) | **AES-256-GCM** (NIST SP 800-38D) | 32-byte key, 12-byte nonce, **16-byte (128-bit) tag**, canonical AAD | **Endpoints only** (Gateway relays unchanged) |
+| Key Confirmation | **HMAC-SHA-256** | `confirm_i` / `confirm_r` binding `T` | **Endpoints only** |
 
-### Runtime and Framework
+*(In Module 1 C++ backend, `Encryptor` provides AES-GCM via OpenSSL EVP, `KeyGenerator` provides random keys from `EntropyPool` + PBKDF2-HMAC-SHA256 at 100,000 iterations, and `Hasher` provides SHA-256. In Module 2 Node.js Gateway, `crypto` built-in provides Ed25519 verification and suite interface — **no payload decryption**.)*
 
-The Gateway runs on **Node.js v18+ LTS** (port 3000), combining HTTP REST endpoints with WebSocket for real-time device communication. The framework stack is **Express.js v4.x** for the REST layer and **ws v8.x** for the WebSocket server — both served on a single port 3000. The C++ Entropy Pool is integrated into the Node.js process via **ffi-napi** (Foreign Function Interface), calling the exported `get_random_bytes(uint8_t* buffer, size_t len)` C function from the compiled shared library. Its architecture integrates with the C++ Entropy Module on port 8080 and the Python ML service on port 5000.
+### Exact HKDF-SHA-256 Derivation & `key_fp` (`Gateway.docx` §5.2.1)
 
-### REST API Surface
+- `IKM = ss_x25519` (32 B; constant-time reject if `0x00*32`).
+- `salt = SHA-256(nonce_i_32 || nonce_r_32)` (32 B).
+- `PRK = HMAC-SHA-256(salt, ss_x25519)` (32 B).
+- `OKM = HKDF-Expand(PRK, lp(label) || T, L)` where `lp(x) = uint16be(len(x)) || x` and `T` is the 32-byte canonical handshake transcript hash:
 
-| Method | Path | Function |
-|--------|------|----------|
-| `GET` | `/health` | Service health probe |
-| `GET` | `/status` | Entropy pool metrics, whitening algorithm, speed, source type |
-| `GET` | `/entropy` | Raw random bytes (query: `?bytes=N`, response: Base64 JSON) |
-| `POST` | `/keygen` | AES key generation (random or PBKDF2) |
-| `POST` | `/encrypt` | AES-256-GCM encryption |
-| `POST` | `/decrypt` | AES-256-GCM decryption |
-| `POST` | `/test` | Trigger NIST STS entropy statistical test |
-| `GET/POST` | `/settings` | Read/write whitening algorithm and entropy source settings |
-| `POST` | `/reseed` | Force immediate entropy pool replenishment |
-| `POST` | `/api/device/register` | IoT device registration with public key |
-| `POST` | `/api/session/request` | Session key negotiation and challenge-response |
+| Output | Exact `label` | Length | Purpose |
+|--------|---------------|--------|---------|
+| `k_i2r` | `"kairos/v1/key/i2r"` | 32 B | Initiator → Responder AES-256-GCM key |
+| `k_r2i` | `"kairos/v1/key/r2i"` | 32 B | Responder → Initiator AES-256-GCM key |
+| `iv_i2r` | `"kairos/v1/iv/i2r"` | 12 B | Base IV for Initiator → Responder |
+| `iv_r2i` | `"kairos/v1/iv/r2i"` | 12 B | Base IV for Responder → Initiator |
+| `kc_i2r` | `"kairos/v1/confirm/i2r"` | 32 B | Key-confirmation MAC key (I → R) |
+| `kc_r2i` | `"kairos/v1/confirm/r2i"` | 32 B | Key-confirmation MAC key (R → I) |
+| `key_fp` | `"kairos/v1/fingerprint"` | 8 B (16 hex chars) | **Public equality check only** |
 
-### WebSocket Communication
+- **`key_fp` limitation:** Included in `handshake_confirm`, `handshake_ready`, and `key_rotate_prepare_ack` strictly so the Gateway can detect staging mismatches early. It does **NOT** verify or authenticate secret keys, does **NOT** replace endpoint HMAC `confirm_i`/`confirm_r`, and is **NOT** a security boundary.
 
-The Gateway uses WebSocket for real-time, bidirectional device communication. Key messages include `key_rotate` (delivering RSA-encrypted new session key), `reauthentication_required` (terminating session and demanding re-authentication), and `admin_alert` (pushing threat notifications to the SOC dashboard).
+### Four-Message Handshake & Canonical Transcript (`Gateway.docx` §5.5.1)
 
-### Device Registration and Session Management
+Precondition: Both endpoints completed REST Ed25519 challenge-response auth and hold authenticated WSS connections (C5 single-use token).
 
-Devices authenticate via a challenge-response protocol using their registered RSA public key. The gateway maintains a device registry (`nodejs/data/devices.json`) and a session store tracking per-session context including: `sessionId`, `sourceDevice`, `targetDevice`, `sourceIP`, `targetIP`, `sourcePublicKey`, `targetPublicKey`, `rotationCount`, and expiry timestamp.
+1. `handshake_init` (I → GW → R)
+2. `handshake_response` (R → GW → I)
+3. `handshake_confirm` (I → GW → R)
+4. `handshake_ready` (R → GW → I)
 
-Session cleanup runs every 60 seconds to remove expired sessions (default max lifetime: 3,600 seconds). On DTRE escalation, session lifetime is reduced dynamically.
+- **Canonical binary encoding:** `lp(x) = uint16be(len(x)) || x`; `offered_suites = uint16be(count) || lp(suite_0) || ...` (deduplicated, sorted ASCII byte order, no CSV). Device IDs: ASCII `[A-Za-z0-9._:-]` only (no case-folding in transcripts). Keys: raw 32 B Ed25519 and raw 32 B X25519 (never PEM). Bounds: domain tags 1–64 B, suite 1–32 B, `offered_suites` 1–8 entries, IDs 1–64 B, keys/nonces exact 32 B, `epoch`/`seq` `uint64be` (8 B), `direction` `uint8` (1 B: `0=i2r`, `1=r2i`).
+- **Transcript & signatures:**
+  - `transcript_bytes = lp("KAIROS-CLASSIC-01-TRANSCRIPT-V1") || lp(suite) || encode_suites(offered_suites) || lp(session_id) || uint64be(epoch) || lp(initiator_id) || lp(responder_id) || lp(pk_ed_i_raw32) || lp(pk_ed_r_raw32) || lp(eph_pk_i_raw32) || lp(eph_pk_r_raw32) || lp(nonce_i_32) || lp(nonce_r_32) [|| lp(rotation_id) when epoch >= 2]`
+  - `T = SHA-256(transcript_bytes)`
+  - `sig_input_init = lp("KAIROS-HS-INIT-V1") || lp(suite) || encode_suites(offered_suites) || lp(session_id) || uint64be(epoch) || lp(initiator_id) || lp(responder_id) || lp(pk_ed_i_raw32) || lp(eph_pk_i_raw32) || lp(nonce_i_32) [|| lp(rotation_id)]`
+  - `sig_input_resp = lp("KAIROS-HS-RESP-V1") || T`
+- **Key confirmation & state transitions:**
+  - `confirm_i = HMAC-SHA-256(kc_i2r, lp("KAIROS-KC-I2R-V1") || T)`
+  - `confirm_r = HMAC-SHA-256(kc_r2i, lp("KAIROS-KC-R2I-V1") || T)`
+  - Responder → `ACTIVE` after verifying `confirm_i` and sending `handshake_ready`.
+  - Initiator → `ACTIVE` **only** after verifying `confirm_r`.
+  - Gateway marks metadata `ACTIVE` when `key_fp_i == key_fp_r` (does not prove Initiator received `handshake_ready`).
+  - Both endpoints zeroize `eph_sk`, `ss`, and `kc_*` immediately after confirmation.
+- **Crossed / simultaneous handshakes (1 active session per pair in V1):** Gateway arbitrates atomically via `pairKey = min(A,B) || 0x00 || max(A,B)`. Lexicographically smaller `initiator_id` (ASCII byte order) wins. Loser is aborted (`handshake_superseded_by_peer`), keys zeroized, losing `session_id` tombstoned. Existing active sessions are never silently replaced.
 
-### Traffic Monitoring and Feature Extraction
+### Nonce, Canonical AAD, GCM Usage Budget & Replay Window (`Gateway.docx` §5.6.1)
 
-For each message transiting the gateway, it extracts a **12-dimensional feature vector** from network flow metadata (not payload content) and forwards it to the ML service. The feature extraction pipeline produces the exact feature schema consumed by the ML model (see Section F).
+- **Nonce (RFC 8446 §5.3):** `nonce (12 B) = iv_base_dir XOR (0x00000000 || uint64be(seq))`. `seq` starts at `0` per directional key/epoch, strictly monotonic. Retransmission resends exact original ciphertext, `seq`, and tag (never re-encrypt with a reused `seq`).
+- **Canonical AAD:** `lp("KAIROS-MSG-V1") || lp(suite) || lp(session_id) || uint64be(epoch) || uint8(direction) || lp(sender_id) || lp(recipient_id) || uint64be(seq)`.
+- **AES-256-GCM usage budget (V1 project policy, informed by NIST SP 800-38D & RFC 8446):**
+  - Tag `t = 128` bits; max plaintext `65,536 B` (64 KiB = 4,096 AES blocks); max AAD `512 B` (32 AES blocks).
+  - Worst-case per-message: 4,097 AES-CTR block invocations / 4,129 GHASH blocks.
+  - **Soft cap (triggers D10 rotation):** `2^20` (1,048,576) messages OR `2^32` relevant blocks (~64.0 GiB PT) per directional key.
+  - **Hard stop (refuse encryption until rotation completes):** `2^22` (4,194,304) messages OR `2^34` relevant blocks (~256.0 GiB PT) per directional key.
+  - *(Conservative KAIROS engineering policy limits, not literal NIST mandates. Time-based and DTRE-triggered rotation remain additional triggers.)*
+- **Auth-failure handling:** Invalid tags discarded immediately, **never** advance replay state, telemetry rate-limited. Sustained anomalous failures may trigger alerts/DTRE/D10 rotation; **no small fixed count (e.g., 16) automatically kills a session**.
+- **Concurrency-safe replay window (`W = 64`, RFC 6479 principles):** Per `(session_id, epoch, direction)` `{ initialized, highest_seq, bitmap, lock }`. Three phases: (1) read-only pre-check, (2) AES-256-GCM decrypt **outside** lock (discard on failure without mutating replay state), (3) acquire lock, re-check `active_epoch` & window bounds, atomically commit `highest_seq`/`bitmap`, release lock, then deliver plaintext.
 
-### ML Service Integration
+### Session Key Lifetimes (Threat-Level-Dependent)
 
-The gateway sends `HTTP POST http://127.0.0.1:5000/api/threat/analyze` with the flow feature vector for each evaluated session. If the ML service is unavailable (timeout: 1,000 ms), a `fallback_score` of 0.02 is used. After three consecutive failures (`degradation_threshold: 3`), the gateway enters a degraded-ML mode. The ML service response (`threat_score`, `level`, `confidence`, `attack_label`) is passed directly to the DTRE `evaluate()` function.
-
-### DTRE Integration
-
-The gateway calls `engine.evaluate(threatData, sessionContext)` and receives an ordered array of action descriptors. It then invokes the corresponding `ActionExecutor` methods against its own session manager, crypto engine, entropy pool, WebSocket server, device registry, blocklist, and rate limiter subsystems.
-
-### Blocklist and Rate Limiting
-
-- **IP Blocklist (`Blocklist` class):** JSON-persisted map of blocked IPs with expiry timestamps. Default block duration: 7,200 seconds (2 hours). Auto-expiry is checked lazily on `isBlocked()` calls.
-- **Rate Limiter (`RateLimiter` class):** Per-device in-memory token counter with 1-second rolling window. Default limit: 100 packets/second when rate limiting is active.
+| Threat Level | Default Lifetime | Rotation Trigger |
+|-------------|------------------|------------------|
+| GREEN | 300 s (5 min; extended +5 min on active exchange up to max 3,600 s) | Time / GCM soft cap |
+| YELLOW | 300 s (5 min) | Time / GCM soft cap |
+| ORANGE | 60 s | Immediate D10 `rotate_key` |
+| RED | 30 s | Immediate D10 `rotate_key` (+ `full_session_reset` if `score > 0.85`) |
 
 ---
 
-## F. Machine Learning Architecture
+## E. Gateway Architecture (`docs/Gateway.docx`)
+
+### Runtime & Status
+
+- **Runtime:** **Node.js v18+ LTS**, **Express.js v4.x** (REST) + **`ws` v8.x** (WebSocket) on single port **3000** (`0.0.0.0` in dev; TLS configurable in `config.json`).
+- **Entropy bridge:** **`nodejs/src/crypto/entropyClient.js`** via native `fetch()` → `http://127.0.0.1:8080` (`timeout_ms: 3000`, `allowFallback: false`). **NO `ffi-napi`, `.so`, or `.dll` binding.**
+- **Implementation status (2026-12-27 / 2026-12-28):** Core server, config, logger (with secret redaction), event bus (500-entry ring buffer + `__monitor__`), registry, challenge-auth session manager, REST/admin routes, WS routing (4009 enforcement, `MESSAGE_UNDELIVERABLE`), `entropyClient.js`, `cryptoEngine.js`, `featureExtractor.js`, `ml/client.js`, `gateway/pipeline.js`, DTRE (`engine.js`, `actions.js`, `blocklist.js`, `rateLimiter.js`, `auditLedger.js`), `scripts/gateway_cli.js`, and `scripts/virtual_iot_sim.js` are implemented (`6/6` Jest suites, `55/55` tests passing). **Phase B implementation of the frozen Phase A `KAIROS-CLASSIC-01` / C5 / D10 wire protocol has NOT yet started.**
+
+### REST API Surface (Gateway `:3000` & Entropy Service `:8080`)
+
+| Method | Path | Host | Auth | Function |
+|--------|------|------|------|----------|
+| `GET` | `/api/health` (and `/health`) | `:3000` | None | Gateway health incl. `entropy_pool` & `ml_service` status |
+| `POST` | `/api/device/register` | `:3000` | None (first reg) | **V1 dev/demo TOFU** device registration; silent key replacement rejected |
+| `POST` | `/api/device/challenge` | `:3000` | Registered ID | Issues single-use Ed25519 challenge nonce |
+| `POST` | `/api/device/authenticate` | `:3000` | Ed25519 signature | Verifies challenge response; issues **C5 single-use WS upgrade token** |
+| `POST` | `/api/session/request` | `:3000` | Signature | Creates session **metadata** (`suite: KAIROS-CLASSIC-01`, `epoch: 1`, no traffic keys); returns peer Ed25519 identity pubkey metadata |
+| `POST` | `/api/session/key` | `:3000` | — | **RETIRED in V1** (endpoints derive session keys via E2E WS handshake) |
+| `GET` | `/api/device/:device_id/status` | `:3000` | Signature | Device status & active sessions (optional) |
+| `GET` | `/api/sessions` | `:3000` | Admin key / localhost | Active session metadata list (no traffic keys) |
+| `GET` | `/entropy?bytes=N`, `/health`, `/status` | `:8080` | Localhost / Gateway | Entropy Service pool bytes (Base64), readiness, `source_type`, `whitening_algorithm` |
+| `POST` | `/keygen`, `/encrypt`, `/decrypt`, `/test`, `/settings`, `/reseed` | `:8080` | — | Module 1 standalone crypto/test/config endpoints (used by `EntropyCLI` & legacy tools) |
+
+- **Registration trust model (V1 Dev/Demo Only — TOFU):** Silent public-key replacement for an already-registered `device_id` is explicitly rejected; changing a device's Ed25519 key requires explicit authenticated admin revocation first. **Limitation:** TOFU does not protect against a malicious/compromised Gateway at initial enrollment; production requires authenticated provisioning (enrollment cert, bootstrap credential, or OOB fingerprint pinning).
+
+### WebSocket Server & C5 Upgrade Authentication (`Gateway.docx` §8)
+
+- **C5 WS Upgrade Token:** **32-byte opaque CSPRNG token** (from Module 1 `:8080`), **64-char hex**, **30-second TTL**, **single-use**, bound to authenticated `device_id`, stored in-memory only.
+- **Transport:** Presented in **`Authorization: Bearer <token>`** HTTP Upgrade header — **MUST NOT** be sent in URL query parameters. Missing/invalid/expired/reused tokens are rejected *before* upgrade acceptance. Reconnect requires a fresh token.
+- **Browser clients:** V1 has **no** browser WS clients. If added in Phase E, use `HttpOnly, Secure, SameSite=Strict` cookies over HTTPS.
+- **Single-connection rule:** One active WS per non-special `deviceId`; duplicates rejected with close code **`4009` (`device_already_connected`)**. Internal channels: `__dashboard__`, `__monitor__`.
+- **WS Message types:**
+  - Session/data: `connect`, `ack`, `data` (`session_id`, `source`, `target`, `nonce`, `ciphertext`, `tag`, `timestamp`), `ping`/`pong`, `disconnect`.
+  - Handshake relay (no Gateway secrets): `handshake_init`, `handshake_response`, `handshake_confirm`, `handshake_ready`, `handshake_superseded_by_peer`.
+  - D10 two-phase rotation: `key_rotate_trigger`, `key_rotate_prepare_ack`, `key_rotate_commit`, `key_rotate_commit_ack`, `key_rotate_abort`, `session_sync`, `session_terminated_rotation_failed`.
+- **Reserved V1+ (`C6`):** `targetDevice === 'gateway'` is reserved for future authorized control/telemetry messages (tampering alerts, health reports, admin requests) — does **not** make the Gateway an E2E encryption participant.
+
+### Data Storage & Metadata-Only Pipeline
+
+- **Persistent JSON:** `nodejs/data/devices.json` (device registry), `nodejs/data/blocklist.json` (IP blocklist, default 7,200 s / 2 h expiry, lazy expiry check on `isBlocked()`), `nodejs/config/config.json`, `nodejs/logs/gateway.log` (JSON lines, secret-redacted).
+- **In-memory only (intentionally cleared on restart):** Session Table (`Map` — **metadata only**: `sessionId`, `suite`, participants, `keyEpoch`, `committed_epoch`, `status`, `rotationCount`, `threatHistory`, timestamps — **zero traffic keys**), Pending Handshake/Rotation Coordination State (`Map`), and **bounded terminated-session tombstone set** (retained through original expiry window).
+- **Data-plane pipeline (`nodejs/src/gateway/pipeline.js`):** `Blocklist` → `RateLimiter` (default 100 pkt/s, 1 s rolling window) → `featureExtractor` (**outer metadata only — zero decryption**) → `MLClient` (`POST http://127.0.0.1:5000/api/threat/analyze`, timeout 1,000 ms, no retry) → `DTRE` (`evaluate()` + `ActionExecutor`) → relay original ciphertext/nonce/tag unchanged.
+- **ML degradation & recovery (`nodejs/src/ml/client.js`):** Tracks `consecutiveFailures` across HTTP errors, timeouts, and malformed responses. After **3 consecutive failures** (`degradation_threshold: 3`), enters degraded mode and returns `fallback_score: 0.02` (`level: "green"`, `confidence: 0`, `fallback: true`, `degraded: true`). Auto-recovers on next valid response. *(Config also documents optional `shutdown_on_failure` / `failure_threshold_seconds: 600` in `ML and Engine.docx`.)*
+- **Session cleanup:** Runs every 60 s; default idle/lifetime 300 s, max lifetime 3,600 s; WS idle ping timeout 60 s, max message size 1 MB.
+
+---
+
+## F. Machine Learning Architecture (`docs/ML and Engine.docx`)
+
+> **Ownership & Spec Skew Note:** Module 3 ML internals belong to another team member. `ML and Engine.docx` (last modified 2026-09-05) predates the 2026-12-28 Phase A freeze: its older sections still mention **7 or 8 features**, **Gateway decryption + `plaintext` field forwarding**, and **XGBoost as v2.0 stretch**, while its newer **§4.8** (*V1 Feature Expansion, Centralized Architecture, and Evaluation*) specifies expanding to **~12–14 features**, retraining **both Isolation Forest and XGBoost in V1**, and keeping ML centralized (federated learning = V3 possibility only). Per the Phase A freeze, **Gateway sends outer metadata only (zero plaintext)**; ML schema alignment is coordinated in **Phase D**.
 
 ### Service Overview
 
-The ML Threat Detection Service is a stateless FastAPI microservice running on Python 3.11 at `127.0.0.1:5000`. It is loaded once at startup with pre-trained serialized artifacts (`isolation_forest.pkl`, `scaler.pkl`, `metadata.json`) and performs inference synchronously per request.
+- Stateless **FastAPI** microservice (`python/ml_service/app.py`, served by Uvicorn) bound strictly to **`127.0.0.1:5000`** (no TLS, no auth). Python **3.9+** per `ML and Engine.docx` spec.
+- Pre-trained artifacts loaded at startup (`python/models/isolation_forest.pkl`, `scaler.pkl`, `metadata.json`; plus `xgboost_model.ubj` when hybrid V1 artifacts are deployed). No hot-reload; restart required.
+- Endpoints: `GET /health` (200 healthy / 503 `model_loaded: false`) and `POST /api/threat/analyze`.
 
-### Dataset
+### Datasets & Feature Schema
 
-The model targets the **CIC-IDS 2017** (Canadian Institute for Cybersecurity Intrusion Detection System 2017) dataset as its primary training corpus. The training pipeline filters to benign traffic only for unsupervised Isolation Forest fitting and uses labeled traffic for the supervised XGBoost hybrid classifier (`BENIGN`, `DOS`, `BRUTE_FORCE`, `PORT_SCAN`). Since the full CIC-IDS 2017 dataset requires external download, the training script also includes synthetic benign and attack traffic generators (`generate_synthetic_benign()`, `generate_synthetic_attacks()`) for development. The shipped pre-trained V2.0.0 artifacts (`synthetic-dev-v2`) were trained on 40,000 synthetic benign samples and 9,600 synthetic attack samples (strict 80/20 split performed before fitting `StandardScaler` or models, `random_state=42`) and validated on 10,000 benign + 2,400 attack held-out samples.
+- **Primary dataset:** **CIC-IDS2017** (benign-only for unsupervised Isolation Forest; full labeled set for supervised XGBoost). Secondary/evaluation candidates: **CSE-CIC-IDS2018**, **UNSW-NB15**, **TON_IoT**. Split: 80% train / 20% validation.
+- **V1 Expanded Feature Schema (~12–14 features per `ML and Engine.docx` §4.8; 12 documented in prior repo-synced summary):**
+  - Core 8 features (spec Table 13): `data_length` (outer frame/payload bytes under Phase A freeze — *not* decrypted plaintext), `protocol_encoded` (`0`=WebSocket, `1`=TCP, `2`=UDP, `3`=ICMP), `packet_rate` (pkt/s rolling 1 s), `avg_packet_size`, `destination_diversity` (unique targets), `failed_logins`, `session_duration`, `total_packets`.
+  - Added 4 features (§4.8): `packet_size_entropy` (Shannon entropy, bits), `port_spread_count`, `bidirectional_byte_ratio`, `packet_iat_entropy` (packet inter-arrival-time Shannon entropy, bits).
+  - Canonical order fixed in `constants.FEATURE_ORDER` and normalized on the ML side with benign-fitted `StandardScaler`. Features reset on key rotation (`session_duration` resets only on session creation).
 
-### Feature Schema
+### Models & Scoring Logic
 
-The ML models operate on a **12-dimensional feature vector** (schema version `2.0.0`), expanded from the original 8 features by adding four entropy/spread/ratio features:
+1. **Isolation Forest (primary unsupervised detector, V1):** scikit-learn, `n_estimators=100`, `contamination=0.01`, `max_samples='auto'`, `bootstrap=False`, `random_state=42`. Trained **only on benign traffic** for zero-day anomaly capability.
+   - Calibration formula (`ML and Engine.docx` §§4.7, 5.5):
+     `threat_score = clip((score_median - raw_score) / (score_median - score_p01), 0.0, 1.0)`
+   - Confidence formula (§5.5):
+     `confidence = clip(abs(raw_score - score_median) / (score_median - score_p01), 0.0, 1.0)`
+     *(Note: legacy §4.6 Table 17 showed an older `1.0 - abs(raw_score)/max_abs_raw_score` formula — superseded by §5.5 calibration spread.)*
+2. **Threat-level mapping:** `config.json` upper bounds: `green: 0.25`, `yellow: 0.50`, `orange: 0.75`, `red: 1.00`. (Table 29 in `ML and Engine.docx` and Table 35 in `Gateway.docx` show `0.00–0.24` green, `0.25–0.49` yellow, `0.50–0.74` orange, `0.75–1.00` red.)
+3. **Rule-based attack labeling (V1):** Evaluated in strict priority order **`DOS` → `BRUTE_FORCE` → `PORT_SCAN` → `null`**, gated by `threat_score > activation_threshold` (default `0.50`):
+   - `DOS`: `packet_rate > 1000` pkt/s
+   - `BRUTE_FORCE`: `failed_logins > 10`
+   - `PORT_SCAN`: `destination_diversity > 50`
+4. **XGBoost supervised hybrid (reconciling §4.7 vs §4.8):** `xgboost.XGBClassifier` (`n_estimators=100, max_depth=6, learning_rate=0.1, objective='multi:softprob'`), classes `BENIGN`, `DOS`, `BRUTE_FORCE`, `PORT_SCAN` (spec also mentions `BOTNET` on full CIC-IDS2017). Override rules: XGBoost label wins if `confidence > 0.5` (suppressed to `null` if `"BENIGN"` or `threat_score < 0.25`); `threat_score = max(threat_score, xgb_prob)` if `confidence > 0.8` on an attack; falls back to rule-based label if uncertain (`<= 0.5`). *(§4.8 directs V1 retraining on the expanded feature set; legacy §4.7/§15.3 still label it v2.0 stretch.)*
+5. **Centralized V1 vs. Federated Learning (V3 possibility):** V1 is strictly centralized at `127.0.0.1:5000`. Federated learning is a **V3 possibility only**.
 
-| Feature | Type | Description |
-|---------|------|-------------|
-| `data_length` | int [0, 65535] | Plaintext payload size in bytes |
-| `protocol_encoded` | int {0,1,2,3} | Transport protocol: WebSocket=0, TCP=1, UDP=2, ICMP=3 |
-| `packet_rate` | float ≥ 0 | Packets per second (rolling window measurement) |
-| `avg_packet_size` | float [0, 65535] | Running average packet size in bytes |
-| `destination_diversity` | int [0, 255] | Count of unique target devices in the session |
-| `failed_logins` | int ≥ 0 | Failed authentication attempts in the session |
-| `session_duration` | float ≥ 0 | Session duration in seconds |
-| `total_packets` | int ≥ 0 | Total packet count in the session |
-| `packet_size_entropy` | float [0, 8] | Shannon entropy of packet sizes (bits) |
-| `port_spread_count` | int [0, 65535] | Count of distinct ports observed in the session |
-| `bidirectional_byte_ratio` | float ≥ 0 | Ratio of outbound to inbound bytes |
-| `packet_iat_entropy` | float [0, 8] | Shannon entropy of packet inter-arrival times (bits) |
+### API Contract (Metadata-Only under Phase A Freeze)
 
-The gateway sends raw (unnormalized) features. The ML service applies a pre-fitted `StandardScaler` before passing the vector to the models. The canonical feature order is strictly fixed in `constants.FEATURE_ORDER` and verified against `scaler.n_features_in_` and `metadata.json["features"]` at startup.
-
-### Model Architecture: Isolation Forest
-
-The primary detection model is **Isolation Forest** from scikit-learn, configured as:
-
-- `n_estimators`: 100 trees
-- `contamination`: 0.01 (1% expected anomaly rate in training data)
-- `max_samples`: auto (subsampling per tree)
-- `bootstrap`: False
-- `random_state`: 42
-
-Isolation Forest is trained exclusively on benign traffic. Anomalies (attacks) are detected by their isolation characteristic: they require fewer splits to isolate from the rest of the dataset, producing a more negative `score_samples()` output. No labeled attack data is used during training, enabling the model to detect zero-day attacks and novel traffic patterns that do not match known signatures.
-
-### Score Calibration and Threat Score Computation
-
-The raw Isolation Forest `score_samples()` output clusters in a narrow negative range (e.g., −0.7 to −0.3 for the trained model), making naive sigmoid conversion unreliable. KAIROS uses a calibration-based normalization:
-
-```
-threat_score = clip((score_median − raw_score) / (score_median − score_p01), 0.0, 1.0)
-```
-
-Where `score_median` and `score_p01` are computed from benign training data at training time and stored in `metadata.json`. For the shipped V2.0.0 12-feature model: `score_median = −0.4325`, `score_p01 = −0.6302`. This mapping produces `threat_score ≈ 0` for typical benign traffic and `threat_score → 1.0` for maximally anomalous traffic.
-
-**Confidence** is computed analogously as the absolute distance of `raw_score` from `score_median`, normalized by the same spread. Confidence is used by the DTRE's confidence-gating logic to modulate the `block_ip` action.
-
-### Threat Level Classification
-
-The calibrated `threat_score` [0.0, 1.0] is mapped to a discrete security level:
-
-| Level | Score Range | Semantic Meaning |
-|-------|------------|----------------|
-| **GREEN** | [0.00, 0.25] | Normal / benign traffic |
-| **YELLOW** | (0.25, 0.50] | Low-level anomaly; elevated monitoring |
-| **ORANGE** | (0.50, 0.75] | Moderate threat; active countermeasures |
-| **RED** | (0.75, 1.00] | Severe threat; aggressive response |
-
-Threshold values are configurable at runtime via `nodejs/config/config.json`.
-
-### Rule-Based Attack Labeling
-
-Complementing the unsupervised Isolation Forest, a deterministic rule-based layer applies heuristic labels based on feature thresholds (execution order: DOS → BRUTE_FORCE → PORT_SCAN → None):
-
-| Label | Triggering Condition | Default Threshold |
-|-------|---------------------|-------------------|
-| `DOS` | `packet_rate > dos_threshold` | 1,000 pkt/s |
-| `BRUTE_FORCE` | `failed_logins > bruteforce_threshold` | 10 attempts |
-| `PORT_SCAN` | `destination_diversity > portscan_threshold` | 50 unique targets |
-
-Labels are only applied if `threat_score > activation_threshold` (default 0.50) to prevent false labels from triggering attack-specific DTRE actions on borderline flows.
-
-### XGBoost / Hybrid Architecture (V1)
-
-Per the Consolidated Change & Implementation Specification, **XGBoost** is implemented and retrained alongside Isolation Forest in V1 on the expanded 12-feature vector (persisted in native cross-platform UBJSON format at `python/models/xgboost_model.ubj`):
-
-- Isolation Forest handles unsupervised anomaly detection for zero-day threats (benign-only training).
-- XGBoost provides supervised classification for known attack classes (`BENIGN`, `DOS`, `BRUTE_FORCE`, `PORT_SCAN`; `n_estimators=100, max_depth=6, learning_rate=0.1, objective='multi:softprob'`).
-- Override logic (`ml_service/model.py :: combine_hybrid_prediction()`):
-  - If XGBoost confidence > 0.5 and class is `"BENIGN"` → suppress label to `None`.
-  - If XGBoost confidence > 0.5 and class is an attack with `threat_score >= 0.25` → use XGBoost label; if confidence > 0.8 → `threat_score = max(threat_score, xgb_prob)`.
-  - If XGBoost confidence <= 0.5 (or XGBoost artifact is absent) → fall back to rule-based labeling.
-- The protocol encoding constant in `constants.py` remains consistent across Gateway, Isolation Forest, and XGBoost.
-
-Both models share the exact same 12-feature vector and benign-fitted `StandardScaler`.
-
-### Centralized V1 Architecture vs. Federated Learning (V3 Possibility)
-
-V1 retains a **centralized ML inference architecture**: the gateway forwards each feature vector to the single local ML service (`127.0.0.1:5000`). **Federated learning** (multi-instance synchronized models, aggregation servers, distributed training) is explicitly deferred as a **V3 future possibility only** and is not implemented in V1.
-
-### Two-Tier Evaluation & Measured V2.0.0 Results (Synthetic Dev)
-
-Per Section 4.4 of the change specification, `training/train.py` writes a two-tier evaluation report to `python/models/metadata.json`:
-
-- **Tier 1 (Within-KAIROS, `synthetic-dev-v2` held-out 10,000 benign / 2,400 attack):**
-  - Isolation Forest (8f → 12f ablation on identical splits): FPR `4.49% → 3.85%` (`-0.64 pp`), detection rate `60.08% → 83.21%` (`+23.13 pp`), ROC-AUC `0.9446 → 0.9799`, PR-AUC `0.7977 → 0.9143`; median latency `3.49 ms` (P95 `3.74 ms`, P99 `4.01 ms`), size `1.47 MB`.
-  - XGBoost (12f): accuracy `100.0%`, macro-F1 `1.0000`, FPR `0.00%`; median latency `0.06 ms`, size `0.31 MB`. *(Caveat: synthetic dev classes are cleanly separated — retrain and reevaluate on real CIC-IDS2017 / TON_IoT before making external performance claims.)*
-  - Hybrid (IF + XGBoost + rules, 12f): FPR `3.85%`, detection rate `100.0%`, ROC-AUC `0.9994`, PR-AUC `0.9937`, benign non-null label rate `0.00%`; median latency `3.66 ms` (P95 `3.74 ms`, P99 `3.97 ms`), total artifacts `~1.78 MB`.
-- **Tier 2 (Qualified external anchors):** Contextual references only (TRE, Elhajj SECRYPT 2026; CIC-IDS2017 benchmark literature) with explicit caveats on dataset, hardware class, environment, and methodology differences — no unsupported direct numerical comparisons.
-
-### Performance Targets (per technical specification)
-
-- False positive rate on benign validation data: < 5% (achieved: `3.85%` on 12f held-out synthetic validation)
-- Anomaly detection rate on synthetic attack traffic: > 90% (`83.21%` IF-only; `100.0%` hybrid IF + XGBoost)
-- Attack label precision targets: DOS > 0.90, BRUTE_FORCE > 0.85, PORT_SCAN > 0.80
-- ML service throughput: > 100 requests/second
-- ML service inference latency: < 10 ms per request (achieved: `3.49 ms` IF median, `3.66 ms` hybrid median)
-- ML service memory footprint: < 200 MB
-- Trained model artifact size: < 20 MB (achieved: `1.78 MB` combined IF + scaler + XGBoost)
-- DTRE decision latency (policy evaluation): < 1 ms
-- DTRE memory footprint: < 50 MB
-
-### API Contract
-
-```
+```json
 POST http://127.0.0.1:5000/api/threat/analyze
-Body: {
-  "session_id": string,
-  "source": string,
-  "target": string,
-  "plaintext": string,    // metadata-only; never logged or persisted
-  "features": ThreatFeatures
-}
-Response: {
-  "threat_score": float [0.0, 1.0],
-  "level": "green"|"yellow"|"orange"|"red",
-  "confidence": float [0.0, 1.0],
-  "attack_label": "DOS"|"BRUTE_FORCE"|"PORT_SCAN"|null,
-  "timestamp": ISO8601
-}
+Request:  { "session_id": "...", "source": "...", "target": "...", "features": { ... } }
+          // Phase A freeze: NO decrypted plaintext sent by Gateway (ML schema alignment in Phase D)
+Response: { "threat_score": 0.0-1.0, "level": "green|yellow|orange|red",
+            "confidence": 0.0-1.0, "attack_label": "DOS|BRUTE_FORCE|PORT_SCAN|null", "timestamp": "ISO8601" }
 ```
 
-The `plaintext` field is present in the schema for potential future NLP analysis but is explicitly never logged, persisted, or included in error traces (strict memory hygiene, Section 11 of the spec).
+### Two-Tier Evaluation & Performance Targets (`ML and Engine.docx` §§3.4, 4.8, 12.4)
+
+- **Two-tier metrics approach (§4.8):** (1) **Within-KAIROS** measurements on held-out + simulated-network data; (2) **Qualified external anchors** (e.g., TRE, Elhajj SECRYPT 2026; CIC-IDS2017 literature) cited strictly with dataset/hardware/methodology caveats — no unsupported direct numerical comparisons.
+- **Documented spec targets:** FPR `< 5%`, anomaly detection `> 90%`, precision targets `DOS > 0.90`, `BRUTE_FORCE > 0.85`, `PORT_SCAN > 0.80`; ML latency `< 10 ms`, throughput `> 100 req/s`, ML memory `< 200 MB`, model size `< 20 MB`; DTRE latency `< 1 ms`, DTRE memory `< 50 MB`.
+- **Unverified repo-derived V2.0.0 figures (retained from prior `AI_SUMMARY.md` — NOT present in the four authoritative DOCX files):** The previous `AI_SUMMARY.md` recorded synthetic-dev results (`synthetic-dev-v2`, 40,000 benign / 9,600 attack train, 10,000 / 2,400 val, `score_median = -0.4325`, `score_p01 = -0.6302`, 12f IF FPR `3.85%` [vs 8f `4.49%`], detection `83.21%` [vs `60.08%`], ROC-AUC `0.9799`, PR-AUC `0.9143`, IF median `3.49 ms`, XGBoost `100.0%` / `0.06 ms` / `0.31 MB`, Hybrid `100.0%` / `3.85% FPR` / `3.66 ms` / `~1.78 MB`, `xgboost_model.ubj`). Treat these as **unverified against the four authoritative DOCX specs** until re-confirmed against `python/models/metadata.json` and real CIC-IDS2017 / TON_IoT datasets (synthetic dev classes are cleanly separated and must not be presented as external benchmarks).
 
 ---
 
 ## G. Dynamic Threat Response Engine (DTRE)
 
-### Architecture Position
+### Architecture Position & Audit Ledger
 
-The DTRE is a pure decision logic module implemented in Node.js (`nodejs/src/policy/engine.js`). It operates as a library within the Gateway process, not as a separate service. It receives the ML service's `threatData` and the gateway's `sessionContext` and returns an ordered array of action descriptors. It makes no network calls itself.
+- In-process Node.js library at `nodejs/src/policy/` (`engine.js`, `actions.js`, `thresholds.js`, `blocklist.js`, `rateLimiter.js`, `auditLedger.js`, `index.js`). Makes no independent network calls; receives injected Gateway subsystem references.
+- **Tamper-evident audit ledger (`auditLedger.js`):** Lightweight **SHA-256-chained** ledger recording DTRE actions (tamper-*evident*, not absolutely tamper-proof; suitable for commodity edge hardware).
+- **Verified implementation status (2026-12-27):** Unit-verified. `ActionExecutor` guards `null` `sourceIP`/`targetIP` before blocklist writes. **`lock_account` is an intentional no-op hook in Module 3.**
 
-### Decision Priority
+### Four-Priority Decision Cascade (`ML and Engine.docx` §6.4)
 
-The DTRE evaluates threat data through a four-priority decision cascade:
+1. **Priority 1 — Full Session Reset (override):** `threat_score > 0.85 AND level === "red"` → `full_session_reset` (terminates all sessions for both devices, blocks both IPs, clears device registry entries; overrides all other actions).
+2. **Priority 2 — Level-Based Actions:**
+   - `GREEN`: `[]` (normal operation)
+   - `YELLOW`: `["verbose_logging"]`
+   - `ORANGE`: `["rotate_key", "reduce_lifetime" (60 s), "alert_admin"]`
+   - `RED`: `["rotate_key", "rate_limit" (100 pkt/s), "force_re_auth", "alert_admin_urgent"]`
+3. **Priority 3 — Attack-Specific Actions** (defensively re-checks `attack_label !== null AND threat_score > 0.50`):
+   - `DOS`: `["block_ip"]` (default 7,200 s / 2 h)
+   - `BRUTE_FORCE`: `["lock_account", "block_ip"]`
+   - `PORT_SCAN`: `["block_ip", "verbose_logging"]`
+4. **Priority 4 — Confidence-Gated RED Override** (`confidence.enabled` defaults to `false` in `config.json`; `min_confidence_for_block: 0.20`):
+   - When `level === "red" AND threat_score > 0.75`: `confidence < 0.20` omits `block_ip`; `confidence ≥ 0.20` includes `block_ip` (even without `attack_label`).
 
-**Priority 1 — Full Session Reset (Nuclear Option)**
-- Condition: `threat_score > 0.85 AND level === "red"`
-- Action: `full_session_reset` — immediately terminates all sessions for both involved devices, adds both IPs to the blocklist, and clears their device registry entries.
-- This overrides all other actions.
+After merging, duplicate action types are deduplicated (preserving order).
 
-**Priority 2 — Level-Based Actions**
+### Irrevocable D10 Two-Phase Key Rotation (`Gateway.docx` §6.5.1)
 
-| Level | Actions |
-|-------|---------|
-| GREEN | None |
-| YELLOW | `verbose_logging` |
-| ORANGE | `rotate_key`, `reduce_lifetime` (60s), `alert_admin` |
-| RED | `rotate_key`, `rate_limit` (100 pkt/s), `force_re_auth`, `alert_admin_urgent` |
+> Replaces the outdated legacy RSA key-wrapping `rotateSessionKey()` flow. The Gateway **never** generates or wraps endpoint traffic keys.
 
-**Priority 3 — Attack-Specific Actions (Conditional)**
-Applied only when `attack_label ≠ null AND threat_score > 0.50`:
+- **Traffic barrier:** Application messages are blocked under `ROTATING` from `PREPARING` through `COMPLETED`.
+- **State machine:**
+  1. `PREPARING`: Gateway emits `key_rotate_trigger` (`rotation_id`, `target_epoch`, `suite`, `reason`); endpoints run the §5.5 handshake bound to `target_epoch` + `rotation_id`, stage new directional keys, and reply `key_rotate_prepare_ack` (with public `key_fp'`). **Abortable / rollback-safe.**
+  2. `COMMIT_DECISION` (**IRREVOCABLE**): Entered only after both valid `prepare_ack` arrive with matching `key_fp'`. Gateway records `committed_epoch = target_epoch` in volatile in-memory state (intentionally cleared on restart) and emits `key_rotate_commit`. **Rollback prohibited.**
+  3. `ENDPOINT_ACTIVATING`: Each endpoint atomically activates staged keys, resets `seq = 0` & replay state, immediately zeroizes old-epoch keys, and sends `key_rotate_commit_ack`.
+  4. `COMPLETED`: Entered only after both `commit_ack` arrive; clears `pendingRotation`, restores `ACTIVE`.
+  5. `COMMIT_INCOMPLETE`: Entered on post-commit timeout; barrier stays closed during bounded retry/reconciliation (idempotent `commit_ack` resend without resetting `seq`).
+- **Permanent termination & tombstone:** If `COMMIT_INCOMPLETE` fails reconciliation after max timeout, Gateway emits `session_terminated_rotation_failed`, adds `session_id` to bounded in-memory **tombstone set** (retained through original expiry), and rejects any future messages for that `session_id` with `session_permanently_terminated`. Both endpoints zeroize active & staged keys and purge replay state. Revocation takes immediate precedence over pending or post-commit rotations. Communication resumes only via a new `session_id` and fresh handshake.
+- **Instrumentation:** `rotateSessionKey()` is instrumented for median, P95, and P99 rotation latency and per-session overhead vs. static-policy baseline.
 
-| Attack Label | Actions |
-|-------------|---------|
-| DOS | `block_ip` (2h default) |
-| BRUTE_FORCE | `lock_account`, `block_ip` |
-| PORT_SCAN | `block_ip`, `verbose_logging` |
+### Action Summary
 
-The DTRE defensively re-checks the activation threshold even if the ML service already enforced it, as a fail-safe.
-
-**Priority 4 — Confidence-Gated RED Override**
-When `level === "red" AND threat_score > 0.75`:
-- `confidence < 0.20`: Remove `block_ip` from the action set (even if an attack-specific rule added it).
-- `confidence ≥ 0.20`: Add `block_ip` to the action set (even with no `attack_label`).
-
-This mechanism prevents aggressive IP blocking on uncertain high-score detections while ensuring high-confidence RED anomalies are blocked regardless of label assignment. This feature is configurable (`confidence.enabled` in config; defaults to `false` in the current shipped configuration).
-
-### Action Execution
-
-The `ActionExecutor` class receives dependency-injected references to the gateway's session manager, crypto engine, entropy pool, WebSocket server, device registry, blocklist, and rate limiter. Each action type has a concrete execution method:
-
-| Action | Execution |
+| Action | Behavior |
 |--------|----------|
-| `rotate_key` | Draws 32 fresh entropy bytes, RSA-encrypts for both devices, notifies via WebSocket |
-| `reduce_lifetime` | Updates session expiry to `now + lifetimeSeconds` |
-| `rate_limit` | Sets per-device packet limit in the `RateLimiter` |
-| `force_re_auth` | Terminates the session and sends `reauthentication_required` WebSocket message |
-| `block_ip` | Adds IP to persistent `Blocklist` with expiry, terminates all sessions from that IP |
-| `lock_account` | Terminates all sessions for the source device |
-| `alert_admin` | Logs structured JSON alert and notifies the dashboard WebSocket channel (`__dashboard__`) |
-| `verbose_logging` | Elevates session log level to debug |
+| `rotate_key` | Triggers **D10 two-phase endpoint-owned rotation** (above); no Gateway key generation |
+| `reduce_lifetime` | Sets session expiry to `now + 60 s` (ORANGE) or `30 s` (RED) |
+| `rate_limit` | Per-device rolling 1 s token counter in `RateLimiter` (default 100 pkt/s) |
+| `force_re_auth` | Terminates session & notifies devices to re-authenticate |
+| `block_ip` | Adds IP to persistent `blocklist.json` (2 h default; null-IP guarded), terminates sessions from IP |
+| `lock_account` | **Intentional no-op hook in Module 3** (policy placeholder) |
+| `alert_admin` / `alert_admin_urgent` | Structured JSON alert + `__dashboard__` channel notification |
+| `verbose_logging` | Elevates session log level to `debug` |
 | `full_session_reset` | Terminates all sessions for both devices, blocks both IPs, clears registry entries |
-
-On `rotate_key` failure (entropy unavailable), one automatic retry is attempted. On persistent failure, the error is logged and the action returns `{ success: false }` rather than crashing the gateway.
-
-### Deduplication
-
-After merging level-based and attack-specific actions, duplicate action types are removed (last occurrence wins, first-appearance order preserved), preventing double-execution of e.g. `rotate_key` when both level and attack label policies request it.
 
 ---
 
-## H. Frontend and Reporting Architecture
+## H. Frontend and Reporting Architecture *(Supplementary — `docs/Frontend.docx`)*
 
-### Technology Stack
+> **Source & Ownership Notice:** The four designated authoritative documents do not specify frontend internals. This section is retained and checked against **`docs/Frontend.docx`** (last modified **2026-09-05**, pre-Phase-A freeze). Under the 2026-12-28 Phase A freeze, **Module 4 is outside current implementation ownership** and **V1 has no browser WebSocket clients** (`Gateway.docx` §8.2.1; if added in Phase E, use `HttpOnly, Secure, SameSite=Strict` cookies over HTTPS).
 
-The KAIROS frontend is a modern Security Operations Center (SOC) dashboard implemented in:
-
-- **React 18** with functional components and hooks
-- **TypeScript** for full type coverage of gateway data schemas
-- **Vite** as the build and development server
-- **Tailwind CSS** for utility-first styling (dark slate/cyan aesthetic)
-- **Recharts** for time-series threat score visualization (AreaChart)
-- **Framer Motion** for animated event feed transitions
-- **xterm.js** for the embedded admin terminal console
-- **Zustand** (`useDashboardStore`) for reactive global state management
-
-A legacy SPA also exists in `frontend/js/` (vanilla JavaScript, Bootstrap 5) with separate panels for Encrypt/Decrypt, KeyGen, Settings, and Entropy Test operations against the entropy module REST API.
-
-### Dashboard Layout and Panels
-
-The React SOC dashboard (`frontend/src/App.tsx`) presents the following panels:
-
-1. **Metric Cards (4-grid):** Live displays of current threat score, entropy pool available bytes + source type, active session count, and total request count. Polls the gateway `/status` endpoint every 15 seconds.
-2. **Threat Telemetry Chart:** Recharts AreaChart showing `threat_score` over time with gradient fill. Domain [0, 1] with time-series x-axis.
-3. **Threat Posture Panel:** Current risk level badge (GREEN/YELLOW/ORANGE/RED), color-coded progress bar from emerald → rose, and status mini-cards for Gateway, ML model, entropy source, and active threat event count.
-4. **Live Event Feed:** AnimatePresence-animated cards showing recent `ThreatEvent` objects (type, level badge, source, target, score, confidence, timestamp, description).
-5. **Security Actions Panel:** DTRE action queue display showing action type, severity, target, status, and summary.
-6. **Session Matrix:** Tabular view of active sessions with `sessionId`, device, status (active/isolated/rotating/blocked), key age in seconds, and threat score.
-7. **Topology Visualization:** SVG-based network topology diagram showing the Gateway, ML, DTRE, QRNG sensor, and connected device nodes with directional connection lines weighted by signal strength.
-8. **Device Health Panel:** Per-device status cards showing entropy percentage, latency (ms), and risk score.
-9. **Admin Terminal:** `xterm.js` terminal emulator embedded in the dashboard for gateway command interaction.
-
-### Data Model
-
-The TypeScript type system (`frontend/src/types.ts`) defines the full dashboard snapshot contract:
-
-```typescript
-interface DashboardSnapshot {
-  status: GatewayStatus;       // entropy pool state, server metrics
-  threatHistory: ThreatPoint[];// time-series threat scores
-  events: ThreatEvent[];       // detected anomalies with scores
-  sessions: SessionEntry[];    // active cryptographic sessions
-  devices: DeviceHealth[];     // per-device entropy/latency/risk
-  actions: ActionEntry[];      // DTRE policy action queue
-  topology: TopologyNode[];    // network graph nodes
-  connections: ConnectionEdge[];// topology edges with strength
-}
-```
-
-### Offline Fallback
-
-A complete mock state store (`frontend/src/mockData.ts`) provides realistic placeholder data for all dashboard panels when the backend is unavailable. This allows frontend development and demonstration independent of the live gateway.
-
-### Admin Authentication
-
-The SOC dashboard's administrative interface is protected by **JWT (JSON Web Token)** authentication:
-
-- **Login endpoint:** `POST /api/admin/login` — accepts `{ username, password }` JSON body.
-- **Token expiry:** 10,800 seconds (3 hours).
-- **Token storage:** `localStorage` in the browser; all subsequent admin API calls carry the token as an `Authorization: Bearer <jwt>` header.
-- **v1 default credentials:** `admin` / `changeme` (hardcoded; rotation deferred to v2).
-- **Rate limit:** 5 login attempts per 5-minute window per IP.
-
-All admin-only endpoints (`/api/admin/*`, `/api/dashboard/chat`, `/api/dashboard/report`) require a valid JWT. The public SOC dashboard panels (threat telemetry, event feed, session matrix) are accessible without authentication.
-
-### Admin Terminal
-
-The embedded `xterm.js` terminal console is a **button-driven interface, not a keyboard-input command shell**. All commands are issued via button clicks that map to specific gateway API calls:
-
-| Button | API Call | Effect |
-|--------|----------|--------|
-| Rotate Key | `POST /api/admin/rotate-key` | Triggers DTRE `rotate_key` for the selected session |
-| Block IP | `POST /api/admin/block-ip` | Adds an IP to the blocklist |
-| Unblock IP | `POST /api/admin/unblock-ip` | Removes an IP from the blocklist |
-| Force Re-Auth | `POST /api/admin/force-reauth` | Sends `reauthentication_required` WebSocket message |
-| Clear Blocklist | `POST /api/admin/clear-blocklist` | Removes all non-expired blocklist entries |
-| View Sessions | `GET /api/dashboard/sessions` | Refreshes the session matrix panel |
-| Generate Report | `POST /api/dashboard/report` | Invokes the report generation engine |
-| Run NIST Test | `POST /test` (entropy module) | Triggers NIST STS statistical test run |
-
-This design prevents command injection by eliminating free-text terminal input entirely.
-
-### Security Assistant Chatbot
-
-The gateway exposes a rule-based chatbot at `POST /api/dashboard/chat` (requires JWT). It performs intent classification on the operator's natural-language query and returns structured text responses with a target latency of **< 10 ms**.
-
-The chatbot recognizes **14 intent categories**:
-
-| Intent | Example Query | Response |
-|--------|--------------|---------|
-| `THREAT_LEVEL` | "What is the current threat level?" | Current level badge + score |
-| `THREAT_HIGHEST` | "What was the highest threat today?" | Peak score + timestamp |
-| `SHOW_SESSIONS` | "Show active sessions" | Active session count + IDs |
-| `DEVICE_STATUS` | "Is device X online?" | Per-device health status |
-| `BLOCKLIST_COUNT` | "How many IPs are blocked?" | Blocklist entry count |
-| `BLOCKLIST_SHOW` | "Show the blocklist" | List of blocked IPs + expiry |
-| `SHOW_ACTIONS` | "What actions were taken?" | Recent DTRE action summary |
-| `LOGS_SESSION` | "Show logs for session Y" | Session-scoped log excerpt |
-| `LOGS_TIME` | "Show logs from 2 PM" | Time-scoped log query |
-| `SYSTEM_STATUS` | "Is the ML service healthy?" | Service health check summary |
-| `UNBLOCK_IP` | "Unblock 192.168.1.5" | Disclaimer + confirmation prompt |
-| `ROTATE_KEY` | "Rotate the key for session Z" | Disclaimer + confirmation prompt |
-| `HELP` | "What can you do?" | Intent catalog listing |
-| `FALLBACK` | (unrecognized) | Reprompt with suggestion |
-
-`UNBLOCK_IP` and `ROTATE_KEY` respond with a disclaimer and require confirmation before executing a state-changing action.
-
-**v2 chatbot architecture:** Replace the rule-based intent matching with **Qwen2.5-3B** (3-billion-parameter LLM) served via **Ollama** on the gateway host, enabling free-form semantic query understanding.
-
-### Report Generation Engine
-
-The gateway exposes `POST /api/dashboard/report` (requires JWT) which produces template-based natural language security reports. Three report types are supported:
-
-| Report Type | Contents |
-|-------------|---------|
-| **Session Summary** | Session activity, total packets, unique devices, peak threat score, key rotation events |
-| **Incident Report** | Specific detected anomalies, DTRE actions taken, timeline of escalation events |
-| **Daily Security Digest** | Aggregate statistics over a 24-hour window, top threat sources, blocklist changes |
-
-Templates use named placeholders populated from gateway log and session data:
-
-```
-{{session_id}}   {{source_device}}   {{target_device}}
-{{peak_threat}}  {{avg_threat}}      {{action_count}}
-{{actions}}      {{recommendations}} {{timestamp}}
-{{blocklist_additions}}  {{key_rotation_count}}
-```
-
-**Conditional recommendation rules** embedded in the report engine:
-
-| Condition | Recommendation Generated |
-|-----------|------------------------|
-| `dos_count > 10` | "Review upstream rate limiting; consider ISP-level filtering" |
-| `brute_force_count > 5` | "Enforce MFA; rotate device credentials" |
-| `avg_threat_score > 0.3` | "Baseline anomaly rate elevated; retrain model on recent traffic" |
-| `blocked_ip_count > 10` | "Multiple sources blocked; check for coordinated attack pattern" |
-
-Reports are downloadable in **`.txt`** (plain text) and **`.json`** (structured data) formats.
-
-### WebSocket Event Catalog
-
-The gateway's WebSocket server pushes **8 event types** to the SOC dashboard, enabling real-time panel updates without polling:
-
-| Event Type | Direction | Payload Summary |
-|-----------|-----------|----------------|
-| `summary_update` | Gateway → Dashboard | Full `DashboardSnapshot` refresh |
-| `threat_update` | Gateway → Dashboard | `{ session_id, threat_score, level, confidence, attack_label }` |
-| `session_created` | Gateway → Dashboard | New session metadata |
-| `session_terminated` | Gateway → Dashboard | Session ID + reason code |
-| `action_executed` | Gateway → Dashboard | DTRE action type + target + status |
-| `key_rotated` | Gateway → Dashboard | Session ID + rotation count |
-| `ip_blocked` | Gateway → Dashboard | IP address + expiry timestamp |
-| `health_check` | Dashboard → Gateway | Ping; gateway responds with `{ status: "ok" }` |
-
-**Reconnect strategy:** Exponential backoff starting at 1 second (1s → 2s → 4s → 8s), capped at 30 seconds. Indefinite retry on disconnect.
-
-### 3D Network Topology Visualization
-
-The visualization branch extends the current SVG topology diagram with an interactive **Three.js + ForceGraph3D** force-directed graph:
-
-- **Capacity limits:** Maximum 50 nodes and 100 edges rendered simultaneously.
-- **Node encoding:** Node size proportional to active session count; color encodes device status (green = healthy, amber = elevated threat, red = blocked/isolated).
-- **Edge encoding:** Edge thickness and color encode per-session threat score (thin/blue = benign, thick/red = high-threat).
-- **Performance fallback:** If WebGL frame rate drops below 20 fps, the visualization automatically degrades to a 2D SVG rendering to maintain dashboard usability on low-GPU hosts.
-
-### Communication Architecture
-
-The frontend communicates exclusively with the gateway layer via REST polling and WebSocket. It does not call the ML service or entropy module directly. All data is mediated through the gateway's dashboard API endpoints (`/api/dashboard/summary`, `/api/dashboard/sessions`, `/api/dashboard/blocklist`, etc.).
+- **Stack:** React 18, TypeScript, Vite, Tailwind CSS, Recharts, Framer Motion, Zustand, `xterm.js` (button-driven terminal), Axios, React Router; Three.js + ForceGraph3D (max 50 nodes / 100 edges, `< 20 fps` auto-fallback to 2D SVG). Legacy vanilla JS / Bootstrap 5 SPA exists in `frontend/js/`.
+- **Public SOC Dashboard:** Live metric cards, threat gauge / posture badge, threat score time-series chart, attack-label distribution, event feed, security action queue, active session matrix, device health, network topology (SVG / 3D branch), with offline mock store fallback (`frontend/src/mockData.ts`).
+- **Admin Terminal & Auth:** JWT login (`POST /api/admin/login`, 10,800 s / 3 h TTL, `localStorage` Bearer token, 5 attempts / 5 min / IP, V1 dev default `admin`/`changeme` — rotation deferred). Button-driven (no free-text shell) to prevent command injection. *(Note: `Frontend.docx` §4.4 names buttons `View Blocklist`, `Unblock IP`, `Rotate All Keys`, `View Devices`, `View Keys`, `Toggle Monitoring`, `Generate Report`, `Chatbot`, `Clear Terminal`; exact endpoint wiring must align with Phase A/E Gateway APIs — e.g., `rotate-keys` triggers D10 relay rather than Gateway key wrapping.)*
+- **Rule-Based Chatbot (`POST /api/dashboard/chat`, JWT, `< 10 ms` target):** 14 intents (`THREAT_LEVEL`, `THREAT_HIGHEST`, `SHOW_SESSIONS`, `DEVICE_STATUS`, `BLOCKLIST_COUNT`, `BLOCKLIST_SHOW`, `SHOW_ACTIONS`, `LOGS_SESSION`, `LOGS_TIME`, `SYSTEM_STATUS`, `UNBLOCK_IP`, `ROTATE_KEY`, `HELP`, `FALLBACK`); state-changing intents require disclaimer + confirmation. V2 upgrade path: **Qwen2.5-3B via Ollama**.
+- **Report Engine (`POST /api/dashboard/report`, JWT):** Template-based NLG producing Session Summary, Incident Report, and Daily Security Digest (`.txt` / `.json`) with rule-based recommendations (`dos_count > 10`, `brute_force_count > 5`, `avg_threat_score > 0.3`, `blocked_ip_count > 10`).
+- **Dashboard REST & Events:** Mediated exclusively through Gateway `/api/dashboard/*` and `/api/admin/*`. *(WS event catalog in `Frontend.docx` §8.4 describes `summary_update`, `threat_update`, `session_created`, `session_terminated`, `action_executed`, `key_rotated`, `ip_blocked`, `health_check` — **deferred/Phase E** because V1 has no browser WS clients under C5.)*
 
 ---
 
 ## I. Technology Stack
 
-### Hardware
-
-| Component | Role |
-|-----------|------|
-| ESP32 Dev Module (Espressif Arduino Core 3.x / ESP-IDF v5) | Entropy harvesting MCU |
-| Dual reverse-biased photodiodes (GPIO 34, GPIO 35) | Optical shot-noise source |
-| LM358 dual op-amp | Differential amplification, Vref generation |
-| USB UART (921,600 baud 8N1) | ESP32-to-host serial link |
-
-### Programming Languages
-
-| Language | Usage |
-|----------|-------|
-| C++17 | Entropy pool, whitening, crypto engine, REST API, CLI tools |
-| Arduino C++ (ESP32) | Hardware firmware (Continuous DMA ADC) |
-| Python 3.11+ | ML inference service, NIST STS analyzer, training pipeline |
-| TypeScript | SOC dashboard (React), Node.js DTRE, Playwright E2E tests |
-| JavaScript (Node.js) | DTRE policy engine, action executor, blocklist, rate limiter |
-
-### Cryptography
-
-| Algorithm/Standard | Usage |
-|--------------------|-------|
-| AES-256-GCM | All payload authenticated encryption (via OpenSSL EVP) |
-| RSA-OAEP | Session key exchange (device registration, key rotation) |
-| PBKDF2-HMAC-SHA256 | Password-based key derivation (100,000 iterations) |
-| SHA-256 | Entropy whitening (NIST SP 800-90B mode), data hashing |
-| Galois LFSR (poly `0x80200003`) | Fast entropy whitening (~14.7 KB/s) |
-| NIST SP 800-22 STS | Statistical entropy validation (Monobit through Serial tests) |
-| NIST SP 800-90B | Conditioning standard for SHA-256 whitening |
-
-### Machine Learning
-
-| Component | Details |
-|-----------|---------|
-| Isolation Forest | scikit-learn, 100 estimators, contamination=0.01 |
-| StandardScaler | Per-feature Z-score normalization (fitted on benign training data) |
-| XGBoost v2 | Supervised hybrid classifier (`n_estimators=100, max_depth=6, learning_rate=0.1, objective='multi:softprob'`) |
-| CIC-IDS 2017 | Primary training dataset (benign traffic for unsupervised; full labeled set for XGBoost) |
-| CSE-CIC-IDS2018 | Secondary evaluation dataset |
-| UNSW-NB15 | Tertiary evaluation dataset |
-| TON_IoT | IoT-specific evaluation dataset |
-| joblib | Model artifact serialization (`.pkl`) |
-| numpy, pandas | Feature processing and data manipulation |
-| scipy | Statistical tests in NIST STS analyzer |
-
-### Backend and Gateway
-
-| Technology | Usage |
-|-----------|-------|
-| FastAPI (uvicorn) | Python ML microservice framework |
-| Pydantic v2 | Request/response schema validation |
-| cpp-httplib | C++ single-header HTTP server (headless REST) |
-| nlohmann/json | C++ JSON parsing |
-| Boost.Asio | Cross-platform async serial I/O |
-| OpenSSL | AES-GCM, PBKDF2, RAND_bytes, SHA-256 |
-| loguru | Structured JSON logging for Python ML service |
-| Node.js (CommonJS/ESM) | DTRE policy engine and action executor |
-| Express.js v4.x | Gateway REST API framework |
-| ws v8.x | Gateway WebSocket server |
-| ffi-napi | C++ shared library → Node.js FFI bridge (entropy pool integration) |
-
-### Frontend
-
-| Technology | Usage |
-|-----------|-------|
-| React 18 | SOC dashboard UI framework |
-| Vite | Build tool and dev server |
-| Tailwind CSS | Utility-first CSS |
-| Recharts | Threat score time-series charts |
-| Framer Motion | Animated event feed |
-| xterm.js | Embedded admin terminal |
-| Zustand | Dashboard state management |
-| Bootstrap 5 | Legacy SPA (vanilla JS frontend) |
-| Axios v1.6+ | HTTP client for REST API calls |
-| React Router v6.4+ | Client-side routing |
-| Three.js + ForceGraph3D | 3D force-directed network topology graph (visualization branch) |
-
-### Communication Protocols
-
-| Protocol | Usage |
-|---------|-------|
-| UART 921,600 baud 8N1 | ESP32 → Host serial entropy stream |
-| HTTP/1.1 REST | All inter-service communication (localhost-only for ML) |
-| WebSocket | Gateway ↔ IoT device real-time communication |
-| stdin/stdout (subprocess pipe) | C++ backend → Python NIST analyzer |
-
-### Storage and Data
-
-| Storage | Content |
-|---------|---------|
-| In-memory circular FIFO (8,192 bytes) | Entropy pool |
-| `config/backend_config.json` | C++ entropy module runtime configuration |
-| `nodejs/config/config.json` | DTRE policy thresholds and actions |
-| `nodejs/data/devices.json` | Device registry seed data |
-| `nodejs/data/blocklist.json` | Persisted IP blocklist |
-| `python/models/*.pkl` | Serialized Isolation Forest + StandardScaler |
-| `python/models/metadata.json` | Training parameters, calibration points, validation metrics |
-| `python/logs/ml_service.log` | Structured JSON ML service log (rotation: 10 MB, retention: 7 days) |
-
-### Testing and Development Tools
-
-| Tool | Usage |
-|------|-------|
-| pytest | Python ML service unit and integration tests (58 tests) |
-| Jest | Node.js DTRE unit tests |
-| Playwright | E2E UI audit and navigation tests |
-| CMake + vcpkg | C++ build system with dependency management |
-| Ninja | C++ build backend |
-| EntropyCLI.exe | Interactive C++ CLI test bench (keygen, encrypt, NIST, speedometer) |
-| ml_menu.py | Interactive Python ML test bench (preset scenarios, batch simulation) |
+| Layer | Technologies |
+|-------|-------------|
+| **Hardware** | ESP32 DevKit V1 (Arduino Core), 2× reverse-biased photodiodes, LM358L dual op-amp (DIP-8, 3.3 V), 4× 390 kΩ + 2× 150 kΩ resistors, 0.1 µF cap, USB UART 921,600 baud 8N1 |
+| **Module 1 (C++ / Analyzer)** | C++17/20, CMake, vcpkg/Ninja, Boost.Asio, OpenSSL (`RAND_bytes`, EVP AES-GCM, PBKDF2, SHA-256), `cpp-httplib` (HTTP `:8080`), `nlohmann/json`, Python 3.8+ (`numpy`, `scipy`) NIST SP 800-22 analyzer |
+| **Module 2 (Gateway)** | Node.js v18+ LTS, Express.js v4.x, `ws` v8.x, built-in `crypto` (Ed25519, X25519, HKDF-SHA-256, AES-256-GCM, SHA-256), native `fetch` (`EntropyClient` → `:8080` & `MLClient` → `:5000`). **No `ffi-napi`.** |
+| **Module 3 (ML & DTRE)** | Python 3.9+ (FastAPI 0.100+, Uvicorn 0.23+, Pydantic v2, scikit-learn 1.3+, `xgboost`, pandas, numpy, joblib, loguru), Node.js ES6+ DTRE (`policy/*`, `auditLedger.js`) |
+| **Module 4 (Frontend, supplementary)** | React 18, TypeScript, Vite, Tailwind CSS, Zustand, Recharts, Framer Motion, `xterm.js`, Axios, React Router, Three.js + ForceGraph3D, Bootstrap 5 (legacy SPA) |
+| **Crypto (V1 Frozen)** | `KAIROS-CLASSIC-01`: Ed25519, ephemeral X25519, HKDF-SHA-256, HMAC-SHA-256, AES-256-GCM, SHA-256. Module 1 backend also supports PBKDF2-HMAC-SHA256 (100k iter), Galois LFSR (`0x80200003`), SHA-256 conditioning. **Phase F deferred:** `KAIROS-HYBRID-01` (X25519 + ML-KEM-768, FIPS 203). |
+| **Storage** | JSON (`devices.json`, `blocklist.json`, `config.json`, `backend_config.json`, `logging_config.json`), JSON lines logs (`gateway.log`, `ml_service.log` [10 MB / 7 d], `policy_engine.log`, `backend.log`), `joblib` (`.pkl`) + `metadata.json` + `.ubj`, in-memory Maps / circular FIFO / tombstone set |
+| **Testing & CLI** | Jest (`npm --prefix nodejs test`), pytest, k6 (planned load tests), Postman/`wscat`/Wireshark, `EntropyCLI.exe` (`runEntropy.bat`), `python/ml_menu.py` (`runML.bat`), `scripts/gateway_cli.js` (`runGateway.bat`/`.sh`), `scripts/virtual_iot_sim.js` (`VirtualIoTSim.bat`), Playwright (frontend) |
 
 ---
 
 ## J. Security Architecture and Design Principles
 
-### Security Boundaries
-
-The system defines the following trust boundaries:
-
-1. **Physical boundary:** The ESP32 + photodiode circuit is a trusted entropy source. The host trusts the hardware channel (921,600 baud UART) as the primary randomness source.
-2. **Loopback boundary:** The ML service accepts connections only from `127.0.0.1`. No external authentication is required; process isolation is the trust mechanism.
-3. **Gateway boundary:** The gateway is the single point of entry for external IoT devices. All device communication passes through it; no device can reach the ML service or entropy module directly.
-4. **Frontend boundary:** The SOC dashboard communicates only with the gateway API. It has no direct access to backend services.
-
-### Entropy and Cryptographic Security
-
-- All session keys are derived from the hardware entropy pool (ESP32 photon shot noise → whitened → C++ pool → `KeyGenerator`).
-- When hardware is unavailable, `OpenSSL RAND_bytes` provides the fallback. This fallback is transparent to callers.
-- IVs and nonces are regenerated per operation from the entropy pool.
-- AES-256-GCM provides both confidentiality and authenticity; authentication tag failure is a hard error that blocks decryption.
-- PBKDF2 with 100,000 iterations provides brute-force resistance for password-derived keys.
-
-### Plaintext Memory Hygiene
-
-The `plaintext` field in `ThreatRequest` is explicitly never logged, stored in any database, or included in error traces. The ML service log entries include only `session_id`, `source`, `target`, `threat_score`, `level`, `attack_label`, `confidence`, and `inference_time_ms` — never payload content.
-
-### Session Security
-
-- Sessions are individually keyed and tracked with rotation counts.
-- Key lifetimes are enforced and dynamically shortened under threat escalation.
-- Suspicious sessions are isolated (key rotated), rate-limited, forced to re-authenticate, or terminated entirely, in proportion to threat severity.
-
-### Adaptive Defensive Posture
-
-The DTRE's four-priority decision cascade ensures that the system's security posture adapts continuously as threat scores change. The system does not apply a fixed policy; instead, each session's policy is evaluated at every ML inference cycle. The confidence gate prevents over-aggressive blocking when the ML model is uncertain.
-
-### Authentication and Authorization
-
-- **Device authentication:** RSA challenge-response at registration and session establishment.
-- **Session token validation:** Each message is associated with a validated `sessionId`.
-- **Admin interface:** The SOC dashboard is an operator interface; its chatbot and report endpoints require authentication (per the frontend specification).
-
-### Documented Security Constraints and Assumptions
-
-1. The ML service's localhost-only trust model assumes that process isolation on the gateway host is sufficient. A compromised gateway process could make arbitrary ML service calls.
-2. The Isolation Forest's false positive rate target is < 5%. Under adversarial traffic that mimics benign patterns, detection rates may be lower.
-3. The confidence gate (`min_confidence_for_block: 0.20`) is disabled by default. Enabling it changes the `block_ip` behavior for RED-level anomalies.
-4. RSA public key registration is specified but its revocation and rotation mechanism is not detailed in the current specification.
-5. The blocklist uses lazy expiry checking (on `isBlocked()` calls), not a background timer. IPs may remain in the in-memory map until the next check.
+1. **End-to-end key ownership & zero-decryption Gateway:** Endpoints own all directional AES-256-GCM traffic keys via `KAIROS-CLASSIC-01`. The Gateway relays original ciphertext, nonce/seq, and 128-bit tag unchanged and **cannot** decrypt application payloads.
+2. **Metadata-only ML inspection:** Under the Phase A freeze, the Gateway forwards outer metadata only (zero plaintext) to `127.0.0.1:5000`. *(Legacy `ML and Engine.docx` §11 rules also forbid ever logging or persisting plaintext.)*
+3. **Fail-closed entropy access:** `EntropyClient` (`allowFallback: false`) rejects unreachable/malformed responses rather than silently fabricating randomness. Inside Module 1, physical entropy vs. `OpenSSL RAND_bytes()` fallback are distinguished explicitly in telemetry.
+4. **Hardened auth & transport:** Ed25519 challenge-response REST auth → C5 single-use 32-byte Bearer token (30 s TTL, header-only, never URL query) → WSS (`4009` duplicate close). TLS is supported in `config.json` (disabled by default in local dev).
+5. **Irrevocable rotation & replay safety:** D10 traffic barrier (`ROTATING`), irrevocable `COMMIT_DECISION`, tombstone set on failed reconciliation, `W = 64` 3-phase replay window, strict GCM usage budget (`2^20`/`2^32` soft, `2^22`/`2^34` hard), zeroization of ephemeral secrets.
+6. **Tamper-evident auditability:** DTRE actions recorded in a lightweight SHA-256-chained audit ledger (`auditLedger.js`).
+7. **Confidence-gated adaptive posture:** Priority 4 prevents blind IP blocking on low-confidence RED detections (configurable; disabled by default).
+8. **Documented security constraints & limitations:**
+   - **TOFU enrollment (V1 dev/demo only):** Does not defend against a malicious/compromised Gateway during initial registration; production requires authenticated provisioning.
+   - **`key_fp` is NOT a security boundary:** Public equality check only; HMAC `confirm_i`/`confirm_r` authenticate keys.
+   - **Loopback ML trust:** Assumes host process isolation; no auth on `127.0.0.1:5000`.
+   - **PseudoQuantum claim boundary:** Classical noise coexists with photon shot noise; no NIST SP 800-90B or FIPS 140-3 certification; no optical-injection immunity tested.
+   - **Lazy blocklist expiry:** Checked on `isBlocked()`, not via background timer.
+   - **Gateway self-protection deferred:** DoS/DDoS against Gateway, auth flooding, resource exhaustion, and software/key tampering defenses are deferred to **End-of-V1**.
+   - **Out of scope:** TLS 1.3/PHA, eBPF syscall tracing, HPC/cache-side-channel collection, TEEs, HSMs, hardware attestation, PKCS#11/cloud KMS, and 10 Gbps testbeds.
+   - **Simulator dev keys:** `VirtualIoTSim` stores Ed25519 private keys in plaintext JSON (`scripts/data/virtual_devices.json`, dev only).
 
 ---
 
-## K. Project Novelty and Differentiation
+## K. Project Novelty and Differentiation (`docs/Novelty Paper.docx`)
 
-### Technical Contributions
+> Note: `Novelty Paper.docx` (last modified 2026-09-22) is pre-Phase-A — its RSA, shared-library, and 6-feature references are superseded by the 2026-12-28 Phase A freeze, while its literature review, research gap, target environments, and honest PQRNG caveats remain authoritative.
 
-KAIROS's novelty resides in the **integration** of four distinct technical domains into a single coherent system:
-
-1. **Photon-shot-noise entropy at the edge:** The use of dual-photodiode optical shot noise as a hardware entropy source for an edge IoT security gateway is novel in the context of lightweight, commodity-hardware deployments. While QRNGs exist in high-end HSMs, KAIROS demonstrates the same principle using off-the-shelf ESP32 hardware and passive optical components. The "pseudo-quantum" characterization is technically accurate and honestly represents the unavoidable classical noise floor.
-
-2. **End-to-end entropy chain integration:** KAIROS creates a continuous provenance chain from physical quantum effects through host-side statistical whitening (dual algorithm: LFSR for throughput, SHA-256 for cryptographic conditioning), into a buffered pool, and directly into cryptographic key material. This chain is validated by a full NIST SP 800-22 test suite with exhaustive multi-sample uniformity analysis.
-
-3. **Decoupled detection/response architecture:** The strict separation between the ML inference service and the DTRE policy engine is an architectural choice that improves testability, replaceability, and auditability. The ML service makes no security decisions; the DTRE makes no inferences. This separation means either component can be replaced or upgraded independently.
-
-4. **Unsupervised + supervised hybrid detection:** The combination of Isolation Forest (zero-day capable, no labeled data required) with rule-based labeling and an XGBoost supervised layer provides both breadth (unknown attack detection) and precision (known attack classification) in a single ML pipeline.
-
-5. **Confidence-gated adaptive blocking:** The DTRE's confidence gate (Priority 4) prevents aggressive IP blocking when the Isolation Forest's anomaly confidence is low, reducing the security-availability tradeoff inherent in purely score-threshold-based blocking policies.
-
-### Research Gap (from Novelty Paper)
-
-The Novelty Paper (`docs/Novelty Paper.docx`) identifies the following gap in the existing literature, which KAIROS directly addresses:
+### Core Research Gap
 
 > *"There remains a comparatively less-developed area concerning the integration of these mechanisms into a lightweight gateway architecture in which ML-derived threat assessment dynamically influences both network enforcement and the cryptographic posture of active communication sessions, while hardware-derived entropy is incorporated into the cryptographic key-generation pipeline."*
 
-### Competitive Differentiation
+### Research Positioning
 
-The following table contrasts KAIROS against a representative 2026 eBPF/ML-based gateway system from the literature (as cited in the Novelty Paper):
+KAIROS demonstrates that hardware-entropy-anchored, ML-driven adaptive cryptographic response is achievable on **commodity edge hardware** (ESP32 + laptop-class host) at edge-appropriate rates, characterizing latency, memory, entropy throughput, and per-session overhead — without assuming datacenter-class HSMs/TEEs.
+
+### Competitive Comparison (vs. 2026 eBPF/ML Gateway & Literature)
 
 | Capability | KAIROS | 2026 eBPF/ML Gateway |
 |-----------|--------|----------------------|
-| Anomaly detection (unsupervised) | ✓ Isolation Forest | ✓ eBPF-integrated ML |
-| Known-attack classification | ✓ Rule-based + XGBoost (hybrid) | ✓ Supervised classifier |
-| Adaptive cryptographic session policy | ✓ DTRE key rotation / re-auth / lifetime | ✗ Not present |
-| Hardware-derived entropy | ✓ Photodiode shot noise → C++ pool | ✗ Not present |
-| Human-readable security reporting | ✓ Template NLG + chatbot | ✗ Not present |
-| Edge commodity hardware deployment | ✓ ESP32 + off-the-shelf components | ✗ Server-grade kernel eBPF |
+| Unsupervised anomaly detection | ✓ Isolation Forest | ✓ eBPF-integrated ML |
+| Known-attack classification | ✓ Rule-based + XGBoost | ✓ Supervised ensemble |
+| Real-time network blocking | ✓ DTRE (`block_ip`, `rate_limit`) | ✓ Kernel eBPF / iptables |
+| Adaptive cryptographic session posture | ✓ D10 key rotation / lifetime / re-auth | ✗ Not primary focus |
+| Hardware-derived entropy integration | ✓ Optical PseudoQuantum → `:8080` pool | ✗ Not present |
+| Human-readable security reporting | ✓ Template NLG + chatbot | ✗ Not primary focus |
+| Commodity edge hardware focus | ✓ ESP32 + laptop-class host | ✗ Linux kernel eBPF server |
 
-### Target Deployment Context
+### Target Deployment Environments
 
-The Novelty Paper identifies the following target environments for KAIROS deployments:
-- **Educational institutions** (small-scale IoT networks, constrained IT staff)
-- **Small medical clinics** (medical device communication, regulatory security sensitivity)
-- **Small businesses** (low-budget gateway security)
-- **Agricultural IoT** (exemplified by the *GreenLeaf Farms* case study — remote sensor networks requiring authenticated, anomaly-resilient communication over unreliable links)
-
-### Literature Context (from Novelty Paper)
-
-The Novelty Paper (`docs/Novelty Paper.docx`) situates KAIROS within the literature on:
-- Hardware QRNG/TRNG deployments and their applicability to resource-constrained edge environments.
-- ML-based network intrusion detection systems (NIDS) and their limitations with fixed-signature approaches.
-- Adaptive policy enforcement and its relationship to Software-Defined Networking (SDN) and Zero Trust architectures.
-
-The IoT case study (GreenLeaf Farms agricultural IoT deployment) demonstrates the applicability of the KAIROS architecture to real-world edge deployments with low-powered, constrained devices requiring authenticated communication and anomaly-resilient key management.
+- **Educational institutions**, **small medical clinics**, **small businesses**, and **IoT-heavy environments** (illustrated by the **GreenLeaf Farms** 40-acre agricultural greenhouse case study: sensors, cameras, irrigation controllers; network scan → Orange → brute-force → Red adaptive response loop: `Observe → Analyze → Assess → Adapt → Explain`).
 
 ---
 
 ## L. Testing, Evaluation, and Performance
 
-### Python ML Service (58 pytest tests)
+| Component | Suite / Tool | Status / Details |
+|-----------|-------------|------------------|
+| **Gateway & DTRE** | Jest (`npm --prefix nodejs test`) | **6/6 suites, 55/55 tests passing (2026-12-27)** — covers DTRE engine, actions, blocklist, rate limiter, ML pipeline contract + 3-failure degradation/recovery, and `VirtualIoTSim`-to-Gateway E2E integration |
+| **Gateway Management CLI** | `scripts/gateway_cli.js` (`runGateway.bat`/`.sh`) | 11 menus over REST + WS (`__monitor__`): health, module connectivity, device manager (disconnect/revoke/nuke), sessions, live events, message inspector, ML degraded status, DTRE events, blocklist, logs/timeline, validation suite |
+| **Virtual IoT Simulator** | `scripts/virtual_iot_sim.js` (`VirtualIoTSim.bat`) | Persistent Ed25519 `DeviceStore` (`scripts/data/virtual_devices.json`, atomic write-rename), `VirtualIoTSimulator` (`EventEmitter`, 300-event ring buffer, `prepareForMessage()`), multi-terminal support (`4009` enforcement), negative probes (malformed JSON, tampered sig, invalid session). *Limitation: no high-rate DoS / brute-force / port-scan traffic generators yet; dev-only plaintext private keys.* |
+| **Entropy Module (C++)** | `EntropyCLI.exe` (`runEntropy.bat`) | Fill level, throughput speedometer, Hex/Base64/bitstream gen, PBKDF2/AES-GCM round trips, source & whitening toggle (Galois LFSR vs SHA-256), NIST SP 800-22 Quick/Full/Exhaustive (10-bin p-value uniformity histogram). *Results reported as observed statistical tests only.* |
+| **Python ML Service** | `pytest` + `python/ml_menu.py` (`runML.bat`) | 4 test modules (`test_api.py`, `test_features.py`, `test_model.py`, `test_schemas.py`; prior summary notes 58 tests); CLI supports preset attack scenarios, 50-packet timeline plots, score distributions, retraining, live launch. Live E2E with Gateway pending external ML team completion. |
+| **Load & E2E (Planned)** | k6 / Supertest / `wscat` / Playwright | Spec targets: 100 concurrent WS, 1,000 msg/s, 50 simultaneous session requests; ML 1,000 req/s sustained / 5,000 spike; DTRE 1,000 decisions/s & 10k blocked IPs. |
 
-Tests are organized across four suites:
+### Evaluation Requirements & Targets
 
-- **`test_api.py`:** HTTP endpoint contracts — `/health` (model loaded/unloaded states), `/api/threat/analyze` (valid requests, field validation errors, model-unavailable 503 responses).
-- **`test_features.py`:** Feature vector construction, protocol encoding, dimension validation, `build_feature_vector()` correctness.
-- **`test_model.py`:** Inference pipeline — `raw_anomaly_score()`, `score_to_threat_score()` calibration, `calculate_confidence()`, `map_score_to_level()` threshold boundaries, `identify_attack_label()` rule logic.
-- **`test_schemas.py`:** Pydantic schema validation — required fields, type constraints, range enforcement, protocol whitelist, error response structure.
-
-### Node.js DTRE (Jest unit tests)
-
-Coverage includes:
-- `engine.evaluate()` — all four priority paths (full reset override, level actions, attack-specific actions, confidence gate).
-- `ActionExecutor` — each action method (`rotateSessionKey`, `blockIP`, `rateLimitClient`, `forceReAuthentication`, `alertAdmin`, `fullSessionReset`) with mocked dependencies.
-- `Blocklist` — add, `isBlocked()` expiry, remove, persistence failure handling.
-- `RateLimiter` — `setLimit()`, `checkLimit()` with window reset.
-
-### C++ Entropy Module (Manual/CLI)
-
-The `EntropyCLI.exe` interactive test bench validates:
-- Real-time entropy speed (bytes/sec) with live speedometer.
-- Keygen (256-bit random, PBKDF2) correctness.
-- AES-256-GCM encrypt/decrypt round-trips.
-- NIST SP 800-22 Quick/Full/Exhaustive modes with ASCII p-value uniformity histogram and chi-square/KS uniformity verdict.
-
-### Entropy Statistical Validation
-
-The NIST STS exhaustive mode runs 100 independent samples, evaluates per-test pass proportion (chi-square, target ≥ 0.96 for α=0.01), and evaluates p-value uniformity across 10 bins (KS test, p_T ≥ 0.0001 required). All tests verified passing for both Galois LFSR and SHA-256 whitening modes.
-
-### ML Performance Metrics
-
-| Metric | Target | Achieved (synthetic dev data) |
-|--------|--------|-------------------------------|
-| False positive rate (benign) | < 5% | 4.49% |
-| Attack detection rate | > 90% | Measured at training validation |
-| DOS label precision | > 0.90 | Rule-based, deterministic |
-| BRUTE_FORCE label precision | > 0.85 | Rule-based, deterministic |
-| PORT_SCAN label precision | > 0.80 | Rule-based, deterministic |
-| Inference latency | < 10 ms | ~2 ms |
-
-### End-to-End Testing
-
-Playwright E2E tests (`tests/site-audit.spec.ts`) perform automated UI audits of the dashboard, verifying navigation, panel rendering, and component availability.
+- **ML spec targets:** FPR `< 5%`, detection `> 90%`, precision `DOS > 0.90` / `BRUTE_FORCE > 0.85` / `PORT_SCAN > 0.80`, latency `< 10 ms`, throughput `> 100 req/s`, memory `< 200 MB`, model `< 20 MB`.
+- **DTRE spec targets:** Decision latency `< 1 ms`, memory `< 50 MB`.
+- **Planned V1 measurements:** `rotateSessionKey()` median/P95/P99 latency & per-session overhead vs. static baseline; entropy-source throughput, conditioning cost, DRBG throughput/reseed latency (if wired); two-tier ML metrics (within-KAIROS + qualified external anchors).
+- **Important caveat:** Previously recorded `AI_SUMMARY.md` numbers (`synthetic-dev-v2`, 12f IF FPR `3.85%` / detection `83.21%` / `3.49 ms`, Hybrid `100%` / `3.66 ms` / `1.78 MB`) are **not** verified inside the four authoritative DOCX files and derive from cleanly separated synthetic data; they must be verified against `python/models/metadata.json` and real datasets (CIC-IDS2017 / TON_IoT) before external citation.
 
 ---
 
-## M. Scope and Future Direction
+## M. Scope, Startup Order & Roadmap
 
-### Complete System Vision
+### Operational Startup Order (V1)
 
-KAIROS is designed as an extensible security platform. The gateway layer (Node.js, port 3000) serves as the integration hub connecting all subsystems. The complete integrated system delivers:
+1. **ESP32 (`PQHardware.ino`)** — Powers on and begins continuous UART entropy streaming at 921,600 baud.
+2. **C++ Entropy Service (`EntropyModule.exe`, `:8080`)** — Opens UART, fills `EntropyPool` (automatic OpenSSL fallback if unavailable), exposes HTTP REST API (`GET /entropy?bytes=N`, `/health`, `/status`).
+3. **Python ML Service (`python -m uvicorn ml_service.app:app --host 127.0.0.1 --port 5000`)** — Loads model/scaler/metadata; serves `/health` and `/api/threat/analyze`.
+4. **Node.js Gateway (`node server.js`, `:3000`)** — Connects to `:8080` via `EntropyClient` (fail-closed) and checks `:5000/health` (enters degraded mode if unreachable); begins accepting device registrations, auth, and WS connections.
 
-- Continuous hardware-seeded cryptographic key material for all protected sessions.
-- Per-message ML-based anomaly scoring at gateway ingress.
-- Automatic, proportionate security response to all detected anomalies.
-- Real-time SOC visibility into the entire security posture.
-- Administrative control plane for policy tuning, blocklist management, and incident reporting.
+Shutdown order: **Gateway → ML Service → Entropy Service → ESP32**.
 
-### System Startup Order
+### Unified Roadmap (Reconciled to 2026-12-28 Phase A Freeze)
 
-The correct operational startup sequence is:
+| Phase / Version | Scope |
+|-----------------|-------|
+| **V1 — Phase A (Done, Frozen)** | Architecture freeze: `KAIROS-CLASSIC-01` (Ed25519 + X25519 + HKDF-SHA-256 + AES-256-GCM), endpoint-owned E2E keys, Gateway ciphertext relay, HTTP `EntropyPool` `:8080` (C2/C3), C5 WS upgrade tokens, irrevocable D10 two-phase rotation, TOFU dev-only enrollment. |
+| **V1 — Phases B–E (Pending)** | Implement frozen `KAIROS-CLASSIC-01` handshake, canonical framing, replay window, GCM budget, C5 WS auth & D10 state machine (Phase B **not started**); Phase D Module 3 ML metadata-only schema alignment & live E2E integration; simulated-network validation; optional Phase E browser frontend/cookie-auth WS if added. |
+| **End-of-V1** | Gateway self-protection (DoS/DDoS against Gateway, auth flooding, resource exhaustion, software/key tampering). |
+| **V1+ Reserved (`C6`)** | `targetDevice === 'gateway'` authorized control/telemetry channel (not an implicit E2E encryption participant). |
+| **Phase F (Post-V1 PQC)** | **`KAIROS-HYBRID-01`**: ephemeral X25519 + **ML-KEM-768 (NIST FIPS 203)** with vetted hybrid combiner, executed strictly on endpoints through the crypto-agile suite interface. |
+| **V2 (Medium-Term)** | Multi-suite crypto agility (e.g., `KAIROS-HYBRID-02` with ChaCha20-Poly1305), Docker containerization, Redis session storage, X.509 device certs, dynamic ML thresholds, UDP transport, Qwen2.5-3B/Ollama chatbot (per `Frontend.docx`). |
+| **V3+ (Long-Term)** | **Federated learning** (possibility only — multi-site/wing), Reinforcement Learning policy optimization, multi-gateway clustering, Edge AI acceleration, TPM/Secure Element/HSM, zero-trust, SCADA/IIoT. |
 
-1. **ESP32** — Powers on and begins DMA entropy streaming over UART.
-2. **C++ Entropy Pool** (`EntropyModule.exe`) — Opens UART, begins serial ingestion, whitening, and pool fill; registers the shared library used by the Node.js gateway via ffi-napi.
-3. **Python ML Service** (`uvicorn app:app`, port 5000) — Loads pre-trained `isolation_forest.pkl`, `scaler.pkl`, `metadata.json`; begins accepting inference requests.
-4. **Node.js Gateway** (`node server.js`, port 3000) — Connects to the entropy pool shared library, verifies ML service health, begins accepting IoT device registrations.
+---
 
-The gateway performs a startup-time ML health check (`GET http://127.0.0.1:5000/health`). If the ML service is unreachable at startup, the gateway enters degraded-ML mode immediately.
+## N. Known Discrepancies in Source Documents
 
-### Versioning Roadmap
+AI agents reading the raw DOCX specs should watch for these uncleaned internal conflicts:
 
-The project specification documents a five-phase versioning roadmap:
-
-| Version | Milestone | Key Additions |
-|---------|-----------|---------------|
-| **v1** | Current architecture | Isolation Forest anomaly detection, AES-256-GCM, PQRNG entropy chain, React SOC dashboard, DTRE policy engine |
-| **v2** | Federated learning + supervised layer | XGBoost supervised classifier integrated, federated ML for shared threat intelligence across gateway instances, multi-gateway deployment |
-| **v3** | Post-Quantum Cryptography | Replace RSA-OAEP with **CRYSTALS-Kyber** (NIST PQC standard) for key encapsulation; integrate **CRYSTALS-Dilithium** for digital signatures; TPM/Secure Element hardware attestation; Edge AI acceleration |
-| **v4** | Enterprise scale | Multi-site deployment with centralized management console, enterprise SOC dashboard with multi-tenant support, long-term security analytics and trend reporting |
-| **v5** | Autonomous policy optimization | Reinforcement Learning (RL) agent replaces the static DTRE decision matrix; distributed gateway cluster with consensus-based policy synchronization; industrial IoT hardening |
-
-### Architectural Expansion Directions
-
-- **Gateway completeness:** Implementing the full Node.js Gateway routing layer (session management, device registration, ML telemetry forwarding, DTRE dispatch) to connect the independently tested modules into a fully integrated platform.
-- **XGBoost supervised layer:** Extending the ML pipeline with the XGBoost classifier for high-precision known-attack categorization, operating in parallel with or cascading from the Isolation Forest.
-- **3D network topology visualization:** Replacing the current SVG topology diagram with an interactive Three.js force-directed graph for real-time network monitoring.
-- **Security assistant chatbot:** Rule-based NLP chatbot at `/api/dashboard/chat` for operator queries about current security posture, active incidents, and recommended actions.
-- **Automated incident reporting:** Structured Markdown/HTML security digest generation at `/api/dashboard/report`, aggregating ML events, DTRE actions, session activity, and blocklist changes.
-- **CI/CD pipeline:** GitHub Actions workflow for cross-platform C++ builds (vcpkg), Python pytest, Jest, and Playwright test automation.
-- **C++ unit tests:** GoogleTest or Catch2 harness for the entropy, crypto, and pool subsystems.
-- **Multi-platform entropy support:** Linux/macOS serial entropy path alongside the current Windows-optimized implementation.
-- **TLS for the gateway REST API:** The configuration supports TLS (`tls.enabled`, `cert_path`, `key_path` in config.json); enabling it would secure the gateway's public-facing REST endpoints.
-
-### Design Philosophy
-
-KAIROS is architected as a **headless-first** platform. All functionality is accessible via REST APIs without requiring a frontend. The SOC dashboard is an operational convenience layer, not a dependency. This philosophy enables KAIROS to operate as an embedded library, a system service, or an API-only gateway in constrained environments.
-
-The modular separation of entropy generation, cryptographic operations, ML inference, and policy execution allows each component to be independently upgraded — for example, swapping the Isolation Forest for a different unsupervised model, or replacing the LFSR whitening with a stronger conditioner — without architectural changes to the rest of the system.
+| Topic | Conflict Across Authoritative Docs | Authoritative Resolution / Flag |
+|-------|----------------------------------|---------------------------------|
+| **Key exchange & Gateway decryption** | `Gateway.docx` Phase A freeze (2026-12-28) = `KAIROS-CLASSIC-01`, endpoint-owned keys, **no Gateway decryption**; `ML and Engine.docx` (2026-09-05), `Novelty Paper.docx` (2026-09-22), and legacy snippets in `Gateway.docx` (§6.2, §6.5, §7.3–7.4, §10.3) still mention RSA-OAEP / Gateway holding `key` / decrypting plaintext | **Phase A freeze wins** (`KAIROS-CLASSIC-01`, relay-only, zero plaintext). Legacy ML `plaintext` field to be reconciled in Phase D. |
+| **`KAIROS-HYBRID-01` timing** | Prior `Project summary.docx` V1 note & `AI_SUMMARY.md` §D put `KAIROS-HYBRID-01` in V1; `Gateway.docx` §1.1/§15.0.2 & `Hardware Entropy.docx` §6.8.1 (2026-12-28) explicitly defer it to **Phase F** | **Deferred to Phase F.** `HybridKEM.cpp` has zero callers (X25519 helpers only). |
+| **Entropy transport** | Legacy `Gateway.docx` §§2.3, 4.3, 13.1, 13.3 (`pool.sohttp://...` typo), 14.1, `ML and Engine.docx`, `Novelty Paper.docx` mention **`ffi-napi` / `.so` / `.dll`** | **HTTP REST `:8080` (`EntropyClient`) wins** (C2 freeze). Zero FFI bindings in V1. |
+| **ESP32 frame & extraction** | `Hardware Entropy.docx` mixes **66-byte `[0xAA][0x55][64B]` + 60 kHz DMA + 4-bit XOR nibble** (§§2.1, 4.4, 4.6, 4.8, 5.1, 5.3, 5.9, 5.13, 10.1, 13.3) with legacy **2-byte `[0xAA][DATA]` + single-bit LSB discard** (§§1.3, 4.5–4.7, 5.4, 5.6–5.10, 10.2) | **Unresolved cleanup inside `Hardware Entropy.docx`.** Verify against actual `hardware/PQHardware.ino` before modifying parser code. |
+| **Pool size & serial timeout** | `EntropyPool` buffer size: `4096 B` (`Hardware Entropy.docx` §7.2) vs `64 KB` (`Gateway.docx` §4.5 diagram) vs `8,192 B` (prior `AI_SUMMARY.md`). Serial timeout: `5000 ms` (§7.2) vs `100–1000 ms` (§5.15) vs `1,200 ms` (prior `AI_SUMMARY.md`). | **Flagged — check `config/backend_config.json` & code.** |
+| **Firmware filename / GPIO 25** | `Hardware Entropy.docx` specifies `hardware/PQHardware.ino` with no GPIO 25 button; prior `AI_SUMMARY.md` listed `hardware/hardware.ino` and GPIO 25 pause button. | **Flagged — check repo `hardware/`.** |
+| **XGBoost & feature count** | `ML and Engine.docx` §4.1/§4.7/§15.3 call XGBoost v2.0 stretch & show 7 or 8 features; §4.8 mandates V1 expansion to ~12–14 features & retraining IF + XGBoost in V1. | **§4.8 reflects newer V1 direction**; confirm exact `FEATURE_ORDER` & artifacts with Module 3 owner in Phase D. |
+| **PQC naming in legacy roadmaps** | Older tables (`Gateway.docx` §15.2/§15.5, `ML and Engine.docx` §15.5/§15.10) say "Kyber/CRYSTALS" | Superseded by NIST-standardized **ML-KEM-768 (FIPS 203)** (`KAIROS-HYBRID-01`, Phase F). |
+| **Threat-level boundaries** | Tables show `0.00–0.24 / 0.25–0.49 / 0.50–0.74 / 0.75–1.00`; `config.json` uses upper bounds `0.25 / 0.50 / 0.75 / 1.00`. | Confirm `<=` vs `<` boundary condition directly in `model.py` & `thresholds.js`. |
+| **ML numeric metrics** | `synthetic-dev-v2` metrics in prior `AI_SUMMARY.md` are **not** in the 4 authoritative DOCX files. | Re-verify against `python/models/metadata.json` before quoting. |
 
 ---
 
@@ -953,39 +546,24 @@ The modular separation of entropy generation, cryptographic operations, ML infer
 
 | Subsystem | Key Files |
 |-----------|-----------|
-| ESP32 Firmware | `hardware/hardware.ino` |
-| Serial Entropy Source | `backend/src/entropy/SerialEntropySource.cpp/h` |
-| OpenSSL Fallback | `backend/src/entropy/OpenSSLEntropySource.cpp/h` |
-| Entropy Pool | `backend/src/EntropyPool.cpp/h` |
-| Entropy Orchestration | `backend/src/EntropyCollector.cpp/h` |
-| AES-256-GCM | `backend/src/crypto/Encryptor.cpp/h` |
-| Key Generation / PBKDF2 | `backend/src/crypto/KeyGenerator.cpp/h` |
-| SHA-256 Hashing | `backend/src/crypto/Hasher.cpp/h` |
-| REST API Server | `backend/src/WebServer.cpp/h` |
-| CLI Test Bench | `backend/src/cli/EntropyCLI.cpp` |
-| NIST STS Analyzer | `analyzer/nist_tests.py`, `analyzer/entropy_analyzer.py` |
-| ML FastAPI Service | `python/ml_service/app.py` |
-| ML Model Inference | `python/ml_service/model.py` |
-| Feature Extraction | `python/ml_service/features.py` |
-| API Schemas | `python/ml_service/schemas.py` |
-| Constants / Feature Order | `python/ml_service/constants.py` |
-| Training Pipeline | `python/training/train.py`, `preprocess.py`, `data_loader.py` |
-| Model Evaluation | `python/training/evaluate.py` |
-| Trained Artifacts | `python/models/isolation_forest.pkl`, `scaler.pkl`, `metadata.json` |
-| ML Interactive Test Bench | `python/ml_menu.py` |
-| DTRE Decision Engine | `nodejs/src/policy/engine.js` |
-| DTRE Action Executor | `nodejs/src/policy/actions.js` |
-| IP Blocklist | `nodejs/src/policy/blocklist.js` |
-| Rate Limiter | `nodejs/src/policy/rateLimiter.js` |
-| Policy Thresholds | `nodejs/src/policy/thresholds.js` |
-| DTRE Configuration | `nodejs/config/config.json` |
-| SOC Dashboard | `frontend/src/App.tsx` |
-| Dashboard Types | `frontend/src/types.ts` |
-| Mock Data Store | `frontend/src/mockData.ts` |
-| Entropy Module Config | `config/backend_config.json` |
-| Project Context | `CONTEXT.md` |
-| Technical Specifications | `docs/Hardware Entropy.docx`, `docs/Gateway.docx`, `docs/ML and Engine.docx`, `docs/Frontend.docx`, `docs/Novelty Paper.docx`, `docs/Project summary.docx` |
+| ESP32 Firmware | `hardware/PQHardware.ino` *(spec path)* |
+| Serial / OpenSSL Entropy Sources | `backend/src/entropy/IEntropySource.h`, `SerialEntropySource.cpp/h`, `OpenSSLEntropySource.cpp/h` |
+| Entropy Collector & Pool | `backend/src/EntropyCollector.cpp/h`, `backend/src/EntropyPool.cpp/h` |
+| Entropy Module Crypto / Server | `backend/src/crypto/{Encryptor,KeyGenerator,Hasher}.cpp/h`, `HostDRBG.cpp/h` *(compiled, unwired)*, `HybridKEM.cpp/h` *(compiled, unwired, X25519 only)*, `backend/src/WebServer.cpp/h` |
+| Entropy CLI & Analyzer | `backend/src/cli/EntropyCLI.cpp` (`scripts/runEntropy.bat`), `analyzer/{entropy_analyzer.py,nist_tests.py,test_results_schema.json}` |
+| Gateway Server & Infra | `nodejs/server.js`, `nodejs/src/{config.js,logger.js}`, `nodejs/src/events/eventBus.js`, `nodejs/src/api/routes.js`, `nodejs/src/websocket/server.js` |
+| Gateway Registry & Sessions | `nodejs/src/devices/registry.js`, `nodejs/src/sessions/manager.js`, `nodejs/data/devices.json` |
+| Gateway Crypto & Entropy Client | `nodejs/src/crypto/cryptoEngine.js`, `nodejs/src/crypto/entropyClient.js` *(HTTP `:8080`, fail-closed)* |
+| Gateway Pipeline & ML Client | `nodejs/src/gateway/pipeline.js`, `nodejs/src/monitoring/featureExtractor.js`, `nodejs/src/ml/client.js` |
+| DTRE Policy & Audit | `nodejs/src/policy/{engine,actions,thresholds,blocklist,rateLimiter,auditLedger,index}.js`, `nodejs/config/config.json`, `nodejs/data/blocklist.json` |
+| Gateway CLI & Simulator | `scripts/gateway_cli.js` (`runGateway.bat`/`.sh`), `scripts/virtual_iot_sim.js` (`VirtualIoTSim.bat`), `scripts/data/virtual_devices.json` |
+| Gateway Tests | `nodejs/tests/unit/ml_pipeline_contract.test.js`, `nodejs/tests/integration/virtual_iot_e2e.test.js` *(6/6 suites, 55/55 passing)* |
+| Python ML Service (External Owner) | `python/ml_service/{app,model,features,schemas,config,constants}.py`, `python/training/{train,preprocess,data_loader,evaluate}.py`, `python/models/{isolation_forest.pkl,scaler.pkl,metadata.json}`, `python/ml_menu.py` (`scripts/runML.bat`) |
+| Config & Logs | `config/backend_config.json`, `config/logging_config.json`, `logs/backend.log`, `nodejs/logs/{gateway.log,policy_engine.log}`, `python/logs/ml_service.log` |
+| Frontend *(Supplementary)* | `frontend/src/{App.tsx,types.ts,mockData.ts}`, `frontend/js/` (legacy SPA) |
+| **Authoritative Specs** | `docs/Gateway.docx`, `docs/Hardware Entropy.docx`, `docs/ML and Engine.docx`, `docs/Novelty Paper.docx` |
+| **Supplementary / Summary Docs** | `docs/Frontend.docx` *(supplementary)*, `docs/Project summary.docx` *(human-facing summary)* |
 
 ---
 
-*This document was generated from source code analysis, CONTEXT.md, and technical documentation. For implementation-level depth on any subsystem, consult the corresponding file in `docs/` or the source files listed above.*
+*Synchronized against the four authoritative specification documents in `docs/` as of the 2026-12-28 Phase A Architecture Freeze. Supplementary frontend notes reference `docs/Frontend.docx` separately. Check Section N before modifying code where legacy pre-freeze passages remain inside source DOCX files.*
