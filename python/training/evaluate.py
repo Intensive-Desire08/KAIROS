@@ -27,6 +27,7 @@ from sklearn.metrics import (
 )
 
 from ml_service.constants import FEATURE_ORDER, XGB_CLASSES
+from ml_service.features import apply_feature_transform
 from ml_service.model import (
     apply_label_activation_threshold,
     calculate_confidence,
@@ -98,12 +99,13 @@ def calculate_fpr(
     benign_val_df: pd.DataFrame,
     threshold: float = 0.50,
     feature_order: Sequence[str] = FEATURE_ORDER,
+    feature_transform: str = "none",
 ) -> float:
     """
     False positive rate on held-out benign validation data.
     Target per Section 4.3: < 5%.
     """
-    X = scaler.transform(benign_val_df[list(feature_order)].values)
+    X = scaler.transform(apply_feature_transform(benign_val_df[list(feature_order)].values, feature_transform))
     raw_scores = model.score_samples(X)
     threat_scores = np.array([score_to_threat_score(r) for r in raw_scores])
     false_positives = (threat_scores > threshold).sum()
@@ -116,12 +118,13 @@ def calculate_detection_rate(
     attack_df: pd.DataFrame,
     threshold: float = 0.50,
     feature_order: Sequence[str] = FEATURE_ORDER,
+    feature_transform: str = "none",
 ) -> float:
     """
     Anomaly detection rate on synthetic/labeled attack traffic.
     Target per Section 12.4: > 90%.
     """
-    X = scaler.transform(attack_df[list(feature_order)].values)
+    X = scaler.transform(apply_feature_transform(attack_df[list(feature_order)].values, feature_transform))
     raw_scores = model.score_samples(X)
     threat_scores = np.array([score_to_threat_score(r) for r in raw_scores])
     detected = (threat_scores > threshold).sum()
@@ -133,9 +136,10 @@ def evaluate_confidence_distribution(
     scaler,
     attack_df: pd.DataFrame,
     feature_order: Sequence[str] = FEATURE_ORDER,
+    feature_transform: str = "none",
 ) -> Dict[str, float]:
     """Sanity-check that confidence is generally high (>0.5) for detected anomalies."""
-    X = scaler.transform(attack_df[list(feature_order)].values)
+    X = scaler.transform(apply_feature_transform(attack_df[list(feature_order)].values, feature_transform))
     raw_scores = model.score_samples(X)
     confidences = np.array([calculate_confidence(r) for r in raw_scores])
     return {
@@ -169,11 +173,12 @@ def evaluate_isolation_forest(
     feature_order: Sequence[str] = FEATURE_ORDER,
     threshold: float = 0.50,
     include_latency: bool = True,
+    feature_transform: str = "none",
 ) -> Dict:
     """Comprehensive held-out metrics for Isolation Forest."""
     cols = list(feature_order)
-    X_benign = scaler.transform(benign_val_df[cols].values)
-    X_attack = scaler.transform(attack_df[cols].values)
+    X_benign = scaler.transform(apply_feature_transform(benign_val_df[cols].values, feature_transform))
+    X_attack = scaler.transform(apply_feature_transform(attack_df[cols].values, feature_transform))
 
     benign_raw = model.score_samples(X_benign)
     attack_raw = model.score_samples(X_attack)
@@ -198,7 +203,9 @@ def evaluate_isolation_forest(
         "roc_auc": round(float(roc_auc_score(y_true, y_score)), 4),
         "pr_auc": round(float(average_precision_score(y_true, y_score)), 4),
         "per_attack_detection_rate": per_attack_dr,
-        "confidence": evaluate_confidence_distribution(model, scaler, attack_df, feature_order=cols),
+        "confidence": evaluate_confidence_distribution(
+            model, scaler, attack_df, feature_order=cols, feature_transform=feature_transform
+        ),
         "passes_fpr_target": fpr < 0.05,
     }
     if include_latency:
@@ -214,13 +221,14 @@ def evaluate_xgboost(
     classes: Sequence[str] = XGB_CLASSES,
     feature_order: Sequence[str] = FEATURE_ORDER,
     include_latency: bool = True,
+    feature_transform: str = "none",
 ) -> Dict:
     """Comprehensive held-out multiclass metrics for XGBoost."""
     cols = list(feature_order)
     class_list = list(classes)
     label_to_idx = {c: i for i, c in enumerate(class_list)}
 
-    X_val = scaler.transform(labeled_val_df[cols].values)
+    X_val = scaler.transform(apply_feature_transform(labeled_val_df[cols].values, feature_transform))
     y_true = np.array([label_to_idx[lbl] for lbl in labeled_val_df["true_label"].values])
     y_proba = xgb_model.predict_proba(X_val)
     y_pred = np.argmax(y_proba, axis=1)
@@ -272,13 +280,14 @@ def evaluate_hybrid(
     feature_order: Sequence[str] = FEATURE_ORDER,
     threshold: float = 0.50,
     include_latency: bool = True,
+    feature_transform: str = "none",
 ) -> Dict:
     """Evaluate the combined IF + XGBoost + rule-fallback pipeline (Section 4.7)."""
     cols = list(feature_order)
     class_list = list(classes)
 
     def _run_batch(df: pd.DataFrame):
-        X = scaler.transform(df[cols].values)
+        X = scaler.transform(apply_feature_transform(df[cols].values, feature_transform))
         raw_scores = if_model.score_samples(X)
         probs = xgb_model.predict_proba(X)
         pred_indices = np.argmax(probs, axis=1)
@@ -326,7 +335,7 @@ def evaluate_hybrid(
             pd.Series(attack_labels),
         )
     if include_latency:
-        X_one = scaler.transform(benign_val_df[cols].iloc[:1].values)
+        X_one = scaler.transform(apply_feature_transform(benign_val_df[cols].iloc[:1].values, feature_transform))
         result["latency"] = measure_latency_ms(
             lambda: (if_model.score_samples(X_one), xgb_model.predict_proba(X_one))
         )
@@ -401,11 +410,18 @@ def full_evaluation_report(
     benign_val_df: pd.DataFrame,
     attack_df: pd.DataFrame,
     feature_order: Sequence[str] = FEATURE_ORDER,
+    feature_transform: str = "none",
 ) -> Dict:
     report = {
-        "false_positive_rate": calculate_fpr(model, scaler, benign_val_df, feature_order=feature_order),
-        "detection_rate": calculate_detection_rate(model, scaler, attack_df, feature_order=feature_order),
-        "confidence": evaluate_confidence_distribution(model, scaler, attack_df, feature_order=feature_order),
+        "false_positive_rate": calculate_fpr(
+            model, scaler, benign_val_df, feature_order=feature_order, feature_transform=feature_transform
+        ),
+        "detection_rate": calculate_detection_rate(
+            model, scaler, attack_df, feature_order=feature_order, feature_transform=feature_transform
+        ),
+        "confidence": evaluate_confidence_distribution(
+            model, scaler, attack_df, feature_order=feature_order, feature_transform=feature_transform
+        ),
     }
     if "true_label" in attack_df.columns:
         predicted = [identify_attack_label(_make_features(row)) for _, row in attack_df.iterrows()]

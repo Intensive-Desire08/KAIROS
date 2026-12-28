@@ -35,7 +35,11 @@ def ensure_model_loaded():
 def predict_threat(req: ThreatRequest) -> dict:
     ensure_model_loaded()
     vector = build_feature_vector(req.features)
-    scaled = normalize_features(vector, model_state.scaler)
+    scaled = normalize_features(
+        vector,
+        model_state.scaler,
+        feature_transform=model_state.feature_transform,
+    )
     raw = raw_anomaly_score(scaled)
     threat_score, level, confidence, attack_label = analyze(req.features, scaled)
     return {
@@ -137,6 +141,7 @@ def view_model_status():
     print(f"  Model Loaded    : {'YES' if model_state.model_loaded else 'NO'}")
     print(f"  XGBoost Loaded  : {'YES' if model_state.xgb_loaded else 'NO'}")
     print(f"  Detection Mode  : {model_state.detection_mode}")
+    print(f"  Transform       : {model_state.feature_transform}")
     if model_state.environment_warnings:
         print(f"  Env Warnings    : {'; '.join(model_state.environment_warnings)}")
     if model_state.load_error:
@@ -465,8 +470,14 @@ def run_score_distribution():
     benign_df = generate_synthetic_benign(1000)
     attack_df = generate_synthetic_attacks(300)
     
-    X_benign = model_state.scaler.transform(benign_df[FEATURE_ORDER].values)
-    X_attack = model_state.scaler.transform(attack_df[FEATURE_ORDER].values)
+    from ml_service.features import apply_feature_transform
+
+    X_benign = model_state.scaler.transform(
+        apply_feature_transform(benign_df[FEATURE_ORDER].values, model_state.feature_transform)
+    )
+    X_attack = model_state.scaler.transform(
+        apply_feature_transform(attack_df[FEATURE_ORDER].values, model_state.feature_transform)
+    )
     
     benign_raw = model_state.model.score_samples(X_benign)
     attack_raw = model_state.model.score_samples(X_attack)

@@ -37,6 +37,7 @@ from ml_service.constants import (  # noqa: E402
     MODEL_VERSION,
     XGB_CLASSES,
 )
+from ml_service.features import apply_feature_transform  # noqa: E402
 from ml_service.model import get_runtime_environment, load_calibration  # noqa: E402
 from training.data_loader import (  # noqa: E402
     generate_synthetic_attacks,
@@ -63,7 +64,9 @@ MODEL_PARAMS = {
     "warm_start": False,
 }
 
-DEFAULT_TARGET_FPR = 0.03
+DEFAULT_TARGET_FPR = 0.04
+DEFAULT_FEATURE_TRANSFORM = "none"
+CALIB_FRACTION = 0.15
 
 XGB_PARAMS = {
     "n_estimators": 100,
@@ -83,10 +86,12 @@ def train_model(
     train_df: pd.DataFrame,
     params: dict = MODEL_PARAMS,
     feature_order: Sequence[str] = FEATURE_ORDER,
+    feature_transform: str = DEFAULT_FEATURE_TRANSFORM,
 ):
-    """Fit StandardScaler + IsolationForest on benign-only training data (Section 4.2)."""
+    """Fit StandardScaler + IsolationForest on benign-only training data using shared transform."""
     scaler = StandardScaler()
-    X_train = scaler.fit_transform(train_df[list(feature_order)].values)
+    X_raw = train_df[list(feature_order)].values
+    X_train = scaler.fit_transform(apply_feature_transform(X_raw, feature_transform))
 
     model = IsolationForest(**params)
     model.fit(X_train)
@@ -99,15 +104,17 @@ def train_xgboost(
     params: dict = XGB_PARAMS,
     classes: Sequence[str] = XGB_CLASSES,
     feature_order: Sequence[str] = FEATURE_ORDER,
+    feature_transform: str = DEFAULT_FEATURE_TRANSFORM,
 ):
     """
     Fit supervised XGBoost classifier on labeled training data using the
-    benign-fitted StandardScaler (zero test leakage: called strictly after splitting).
+    benign-fitted StandardScaler and shared feature transform.
     """
     from xgboost import XGBClassifier
 
     label_to_idx = {c: i for i, c in enumerate(classes)}
-    X_train = scaler.transform(train_labeled_df[list(feature_order)].values)
+    X_raw = train_labeled_df[list(feature_order)].values
+    X_train = scaler.transform(apply_feature_transform(X_raw, feature_transform))
     y_train = np.array([label_to_idx[lbl] for lbl in train_labeled_df["true_label"].values])
 
     xgb_model = XGBClassifier(**params)
@@ -118,31 +125,35 @@ def train_xgboost(
 def compute_score_calibration(
     model,
     scaler,
-    benign_df: pd.DataFrame,
+    benign_calib_df: pd.DataFrame,
     feature_order: Sequence[str] = FEATURE_ORDER,
     target_fpr: float = DEFAULT_TARGET_FPR,
+    feature_transform: str = DEFAULT_FEATURE_TRANSFORM,
 ) -> dict:
     """
-    Compute quantile-calibrated score reference points from benign training data.
+    Compute quantile-calibrated score reference points from a DISJOINT benign
+    calibration split using the shared feature transform.
 
-    Sets `score_threshold_05` at the `target_fpr` percentile of benign raw scores
-    and derives `score_p01 = 2 * score_threshold_05 - score_median` so that
-    ml_service/model.py's linear mapping `(median - raw) / (median - score_p01)`
-    places `threat_score = 0.50` exactly at the target benign FPR quantile
-    without breaking backwards compatibility.
+    Uses `np.quantile(..., target_fpr, method="lower")` so calibration-split FPR
+    is strictly <= target_fpr under `< threshold`, and derives
+    `score_p01 = 2 * score_threshold_05 - score_median` for backwards compatibility
+    with ml_service/model.py.
     """
-    X = scaler.transform(benign_df[list(feature_order)].values)
+    X_raw = benign_calib_df[list(feature_order)].values
+    X = scaler.transform(apply_feature_transform(X_raw, feature_transform))
     raw_scores = model.score_samples(X)
     score_median = float(np.median(raw_scores))
-    score_threshold_05 = float(np.percentile(raw_scores, 100.0 * target_fpr))
-    # Guarantee a positive spread even on degenerate/constant distributions.
+    score_threshold_05 = float(np.quantile(raw_scores, target_fpr, method="lower"))
+    calib_fpr = float((raw_scores < score_threshold_05).mean())
     if score_median - score_threshold_05 <= 1e-9:
         score_p01 = float(np.percentile(raw_scores, 0.05))
     else:
         score_p01 = 2.0 * score_threshold_05 - score_median
     return {
-        "method": "benign_quantile_target",
+        "method": "benign_quantile_target_disjoint_calib",
         "target_fpr": float(target_fpr),
+        "calib_benign_fpr": round(calib_fpr, 4),
+        "calib_rows": int(len(benign_calib_df)),
         "score_median": score_median,
         "score_threshold_05": score_threshold_05,
         "score_p01": float(score_p01),
@@ -172,23 +183,41 @@ def save_model(
 
 
 def _run_ablation_8_vs_12(
-    train_benign: pd.DataFrame,
+    fit_benign: pd.DataFrame,
+    calib_benign: pd.DataFrame,
     val_benign: pd.DataFrame,
     train_attacks: pd.DataFrame,
     val_attacks: pd.DataFrame,
     if_12_metrics: Dict,
     xgb_12_metrics: Optional[Dict],
     train_xgb: bool,
+    feature_transform: str,
+    target_fpr: float,
 ) -> Dict:
     """
     Measure 8-feature baseline vs 12-feature expanded schema on the EXACT same
-    train/validation splits (Section 4.1 & 4.4).
+    fit/calibration/validation splits (Section 4.1 & 4.4).
     """
-    if_8, scaler_8 = train_model(train_benign, MODEL_PARAMS, feature_order=LEGACY_FEATURE_ORDER)
-    cal_8 = compute_score_calibration(if_8, scaler_8, train_benign, feature_order=LEGACY_FEATURE_ORDER)
+    if_8, scaler_8 = train_model(
+        fit_benign, MODEL_PARAMS, feature_order=LEGACY_FEATURE_ORDER, feature_transform=feature_transform
+    )
+    cal_8 = compute_score_calibration(
+        if_8,
+        scaler_8,
+        calib_benign,
+        feature_order=LEGACY_FEATURE_ORDER,
+        target_fpr=target_fpr,
+        feature_transform=feature_transform,
+    )
     load_calibration({"score_calibration": cal_8})
     if_8_metrics = evaluate_isolation_forest(
-        if_8, scaler_8, val_benign, val_attacks, feature_order=LEGACY_FEATURE_ORDER, include_latency=False
+        if_8,
+        scaler_8,
+        val_benign,
+        val_attacks,
+        feature_order=LEGACY_FEATURE_ORDER,
+        include_latency=False,
+        feature_transform=feature_transform,
     )
 
     summary: Dict = {
@@ -218,16 +247,28 @@ def _run_ablation_8_vs_12(
 
     if train_xgb and xgb_12_metrics is not None:
         train_labeled = pd.concat(
-            [train_benign.assign(true_label="BENIGN"), train_attacks], ignore_index=True
+            [fit_benign.assign(true_label="BENIGN"), calib_benign.assign(true_label="BENIGN"), train_attacks],
+            ignore_index=True,
         )
         val_labeled = pd.concat(
             [val_benign.assign(true_label="BENIGN"), val_attacks], ignore_index=True
         )
         xgb_8 = train_xgboost(
-            train_labeled, scaler_8, XGB_PARAMS, classes=XGB_CLASSES, feature_order=LEGACY_FEATURE_ORDER
+            train_labeled,
+            scaler_8,
+            XGB_PARAMS,
+            classes=XGB_CLASSES,
+            feature_order=LEGACY_FEATURE_ORDER,
+            feature_transform=feature_transform,
         )
         xgb_8_metrics = evaluate_xgboost(
-            xgb_8, scaler_8, val_labeled, classes=XGB_CLASSES, feature_order=LEGACY_FEATURE_ORDER, include_latency=False
+            xgb_8,
+            scaler_8,
+            val_labeled,
+            classes=XGB_CLASSES,
+            feature_order=LEGACY_FEATURE_ORDER,
+            include_latency=False,
+            feature_transform=feature_transform,
         )
         summary["xgboost_8f"] = {
             "feature_count": len(LEGACY_FEATURE_ORDER),
@@ -266,10 +307,12 @@ def run_training(
     include_xgboost: bool = True,
     run_ablation: bool = True,
     target_fpr: float = DEFAULT_TARGET_FPR,
+    feature_transform: str = DEFAULT_FEATURE_TRANSFORM,
 ) -> Tuple[dict, dict]:
     """
     Full V1 training & evaluation pipeline shared by CLI and ml_menu.py.
-    Splits train/val BEFORE fitting scaler or models (strict featurization ordering).
+    Uses strict 3-way benign splitting (fit_benign / calib_benign / val_benign)
+    BEFORE fitting scaler, models, or calibration thresholds.
     """
     labeled_source = False
     if data_path:
@@ -290,51 +333,93 @@ def run_training(
         attacks_df = generate_synthetic_attacks(n_attacks)
         dataset_name = "synthetic-dev-v2"
 
-    # Strict ordering: split benign and attack sets BEFORE fitting scaler or models.
-    train_benign, val_benign = train_val_split(benign_df, val_fraction=0.20)
+    # Strict ordering: outer 80/20 split BEFORE fitting scaler, models, or calibration.
+    train_benign_all, val_benign = train_val_split(benign_df, val_fraction=0.20)
+    fit_benign, calib_benign = train_val_split(train_benign_all, val_fraction=CALIB_FRACTION, seed=101)
     train_attacks, val_attacks = train_val_split(attacks_df, val_fraction=0.20)
     print(
-        f"[train] Benign train/val: {len(train_benign)}/{len(val_benign)} | "
+        f"[train] Transform={feature_transform} | target_fpr={target_fpr:.2%} | "
+        f"Benign fit/calib/val: {len(fit_benign)}/{len(calib_benign)}/{len(val_benign)} | "
         f"Attack train/val: {len(train_attacks)}/{len(val_attacks)}"
     )
 
-    model, scaler = train_model(train_benign, MODEL_PARAMS, feature_order=FEATURE_ORDER)
+    model, scaler = train_model(
+        fit_benign, MODEL_PARAMS, feature_order=FEATURE_ORDER, feature_transform=feature_transform
+    )
     score_calibration = compute_score_calibration(
-        model, scaler, train_benign, feature_order=FEATURE_ORDER, target_fpr=target_fpr
+        model,
+        scaler,
+        calib_benign,
+        feature_order=FEATURE_ORDER,
+        target_fpr=target_fpr,
+        feature_transform=feature_transform,
     )
     load_calibration({"score_calibration": score_calibration})
-    print("[train] Isolation Forest (12 features) trained.")
+    print(
+        f"[train] Isolation Forest (12f, {feature_transform}) trained; "
+        f"calib FPR={score_calibration['calib_benign_fpr']:.4f} (target <= {target_fpr:.2%})."
+    )
 
-    if_metrics = evaluate_isolation_forest(model, scaler, val_benign, val_attacks, feature_order=FEATURE_ORDER)
-    legacy_report = full_evaluation_report(model, scaler, val_benign, val_attacks, feature_order=FEATURE_ORDER)
+    if_metrics = evaluate_isolation_forest(
+        model, scaler, val_benign, val_attacks, feature_order=FEATURE_ORDER, feature_transform=feature_transform
+    )
+    legacy_report = full_evaluation_report(
+        model, scaler, val_benign, val_attacks, feature_order=FEATURE_ORDER, feature_transform=feature_transform
+    )
 
     xgb_model = None
     xgb_metrics = None
     hybrid_metrics = None
     if include_xgboost:
         train_labeled = pd.concat(
-            [train_benign.assign(true_label="BENIGN"), train_attacks], ignore_index=True
+            [train_benign_all.assign(true_label="BENIGN"), train_attacks], ignore_index=True
         ).sample(frac=1.0, random_state=42).reset_index(drop=True)
         val_labeled = pd.concat(
             [val_benign.assign(true_label="BENIGN"), val_attacks], ignore_index=True
         ).sample(frac=1.0, random_state=42).reset_index(drop=True)
 
         xgb_model = train_xgboost(
-            train_labeled, scaler, XGB_PARAMS, classes=XGB_CLASSES, feature_order=FEATURE_ORDER
+            train_labeled,
+            scaler,
+            XGB_PARAMS,
+            classes=XGB_CLASSES,
+            feature_order=FEATURE_ORDER,
+            feature_transform=feature_transform,
         )
-        print("[train] XGBoost hybrid classifier (12 features) trained.")
+        print(f"[train] XGBoost hybrid classifier (12f, {feature_transform}) trained.")
         xgb_metrics = evaluate_xgboost(
-            xgb_model, scaler, val_labeled, classes=XGB_CLASSES, feature_order=FEATURE_ORDER
+            xgb_model,
+            scaler,
+            val_labeled,
+            classes=XGB_CLASSES,
+            feature_order=FEATURE_ORDER,
+            feature_transform=feature_transform,
         )
         hybrid_metrics = evaluate_hybrid(
-            model, xgb_model, scaler, val_benign, val_attacks, classes=XGB_CLASSES, feature_order=FEATURE_ORDER
+            model,
+            xgb_model,
+            scaler,
+            val_benign,
+            val_attacks,
+            classes=XGB_CLASSES,
+            feature_order=FEATURE_ORDER,
+            feature_transform=feature_transform,
         )
 
     ablation_summary = None
     if run_ablation:
         print("[train] Running 8-feature vs 12-feature ablation benchmark...")
         ablation_summary = _run_ablation_8_vs_12(
-            train_benign, val_benign, train_attacks, val_attacks, if_metrics, xgb_metrics, include_xgboost
+            fit_benign,
+            calib_benign,
+            val_benign,
+            train_attacks,
+            val_attacks,
+            if_metrics,
+            xgb_metrics,
+            include_xgboost,
+            feature_transform,
+            target_fpr,
         )
         # Restore 12-feature calibration after ablation helper temporarily loaded 8f calibration
         load_calibration({"score_calibration": score_calibration})
@@ -343,6 +428,7 @@ def run_training(
     prelim_metadata = {
         "version": MODEL_VERSION,
         "feature_schema_version": FEATURE_SCHEMA_VERSION,
+        "feature_transform": feature_transform,
         "trained_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "dataset": dataset_name,
         "real_labeled_attacks": labeled_source,
@@ -375,9 +461,11 @@ def run_training(
         },
         "score_calibration": score_calibration,
         "training_data": {
-            "benign_samples": len(train_benign),
+            "benign_fit_samples": len(fit_benign),
+            "benign_calib_samples": len(calib_benign),
+            "benign_samples": len(train_benign_all),
             "attack_samples": len(train_attacks) if xgb_model is not None else 0,
-            "samples": len(train_benign),
+            "samples": len(fit_benign),
             "features": len(FEATURE_ORDER),
         },
     }
@@ -417,7 +505,14 @@ def main():
         "--target-fpr",
         type=float,
         default=DEFAULT_TARGET_FPR,
-        help="Target benign FPR quantile for IF threat_score=0.50 calibration (default: 0.03)",
+        help="Target benign FPR quantile on disjoint calibration split (default: 0.04)",
+    )
+    parser.add_argument(
+        "--feature-transform",
+        type=str,
+        choices=["none", "log1p"],
+        default=DEFAULT_FEATURE_TRANSFORM,
+        help="Shared preprocessing transform for training and live scoring (default: none)",
     )
     args = parser.parse_args()
 
@@ -430,6 +525,7 @@ def main():
         include_xgboost=not args.no_xgboost,
         run_ablation=not args.no_ablation,
         target_fpr=args.target_fpr,
+        feature_transform=args.feature_transform,
     )
     print("[train] Two-tier evaluation summary:")
     print(json.dumps(two_tier, indent=2))

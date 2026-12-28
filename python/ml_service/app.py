@@ -125,6 +125,7 @@ async def lifespan(app: FastAPI):
             environment_warnings=model_module.model_state.environment_warnings,
             feature_count=len(FEATURE_ORDER),
             feature_schema_version=model_module.model_state.metadata.get("feature_schema_version", FEATURE_SCHEMA_VERSION),
+            feature_transform=model_module.model_state.feature_transform,
         )
         if model_module.model_state.environment_warnings:
             log_event(
@@ -161,6 +162,7 @@ def health_check():
         environment_warnings=model_module.model_state.environment_warnings or None,
         feature_count=len(FEATURE_ORDER),
         feature_schema_version=model_module.model_state.metadata.get("feature_schema_version", FEATURE_SCHEMA_VERSION),
+        feature_transform=model_module.model_state.feature_transform,
         model_version=model_module.model_state.metadata.get("version"),
         uptime_seconds=round(uptime, 2),
         timestamp=_now_iso(),
@@ -212,7 +214,11 @@ async def analyze_threat(request: Request):
     start = time.monotonic()
     try:
         vector = build_feature_vector(threat_request.features)
-        scaled = normalize_features(vector, model_module.model_state.scaler)
+        scaled = normalize_features(
+            vector,
+            model_module.model_state.scaler,
+            feature_transform=model_module.model_state.feature_transform,
+        )
         threat_score, level, confidence, attack_label = model_module.analyze(
             threat_request.features, scaled
         )

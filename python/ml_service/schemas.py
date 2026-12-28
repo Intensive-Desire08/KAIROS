@@ -74,6 +74,7 @@ class HealthResponse(BaseModel):
     environment_warnings: Optional[list[str]] = None
     feature_count: Optional[int] = None
     feature_schema_version: Optional[str] = None
+    feature_transform: Optional[str] = None
     model_version: Optional[str] = None
     uptime_seconds: Optional[float] = None
     timestamp: str

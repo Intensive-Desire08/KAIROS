@@ -226,3 +226,33 @@ def test_model_state_loads_native_ubjson_xgboost_and_checks_env(tmp_path):
     assert any("scikit_learn" in w for w in state.environment_warnings)
     probs = state.xgb_model.predict_proba(Xs[:2])
     assert probs.shape == (2, 4)
+
+
+def test_model_state_reads_feature_transform_and_rejects_unknown(tmp_path):
+    import json
+    import joblib
+    import numpy as np
+    from sklearn.ensemble import IsolationForest
+    from sklearn.preprocessing import StandardScaler
+    from ml_service.constants import FEATURE_ORDER
+
+    X = np.random.default_rng(1).normal(size=(20, len(FEATURE_ORDER)))
+    scaler = StandardScaler().fit(X)
+    iso = IsolationForest(n_estimators=5, random_state=1).fit(scaler.transform(X))
+    joblib.dump(iso, tmp_path / "isolation_forest.pkl")
+    joblib.dump(scaler, tmp_path / "scaler.pkl")
+
+    (tmp_path / "metadata.json").write_text(
+        json.dumps({"features": FEATURE_ORDER, "feature_transform": "log1p"})
+    )
+    state = model_module.ModelState()
+    state.load(tmp_path / "isolation_forest.pkl", tmp_path / "scaler.pkl")
+    assert state.model_loaded is True
+    assert state.feature_transform == "log1p"
+
+    (tmp_path / "metadata.json").write_text(
+        json.dumps({"features": FEATURE_ORDER, "feature_transform": "bogus"})
+    )
+    state.load(tmp_path / "isolation_forest.pkl", tmp_path / "scaler.pkl")
+    assert state.model_loaded is False
+    assert "unsupported metadata feature_transform" in (state.load_error or "").lower()

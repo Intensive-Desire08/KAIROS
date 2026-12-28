@@ -54,8 +54,37 @@ def build_feature_vector(features: ThreatFeatures) -> np.ndarray:
     return vector
 
 
-def normalize_features(vector: np.ndarray, scaler) -> np.ndarray:
-    """Apply the fitted StandardScaler. Raises ValueError on dimension mismatch."""
+SUPPORTED_FEATURE_TRANSFORMS = {"none", "log1p"}
+
+
+def apply_log1p_transform(X: np.ndarray) -> np.ndarray:
+    """
+    Single shared element-wise log1p transform used in BOTH training and live scoring.
+    Clips negative values to 0.0 defensively before applying log1p.
+    """
+    arr = np.asarray(X, dtype=np.float64)
+    return np.log1p(np.maximum(arr, 0.0))
+
+
+def apply_feature_transform(vector: np.ndarray, feature_transform: str = "none") -> np.ndarray:
+    """Apply the configured feature transform consistently across training and inference."""
+    mode = (feature_transform or "none").lower()
+    if mode not in SUPPORTED_FEATURE_TRANSFORMS:
+        raise ValueError(
+            f"Unsupported feature_transform '{feature_transform}'. "
+            f"Expected one of {sorted(SUPPORTED_FEATURE_TRANSFORMS)}."
+        )
+    if mode == "log1p":
+        return apply_log1p_transform(vector)
+    return np.asarray(vector, dtype=np.float64)
+
+
+def normalize_features(
+    vector: np.ndarray,
+    scaler,
+    feature_transform: str = "none",
+) -> np.ndarray:
+    """Apply the shared feature transform, then the fitted StandardScaler."""
     if vector.shape[1] != len(FEATURE_ORDER):
         raise ValueError(
             f"Feature dimension mismatch: expected {len(FEATURE_ORDER)}, got {vector.shape[1]}"
@@ -65,4 +94,5 @@ def normalize_features(vector: np.ndarray, scaler) -> np.ndarray:
         raise ValueError(
             f"Scaler feature dimension mismatch: scaler expects {expected_n}, got {vector.shape[1]}"
         )
-    return scaler.transform(vector)
+    transformed = apply_feature_transform(vector, feature_transform=feature_transform)
+    return scaler.transform(transformed)

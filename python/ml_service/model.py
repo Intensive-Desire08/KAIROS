@@ -13,6 +13,7 @@ import numpy as np
 
 from .config import get_attack_label_config, get_thresholds
 from .constants import AttackLabel, FEATURE_ORDER, SecurityLevel, XGB_CLASSES
+from .features import SUPPORTED_FEATURE_TRANSFORMS
 
 if TYPE_CHECKING:
     # Only needed for type hints; avoids a hard pydantic dependency for
@@ -83,6 +84,7 @@ class ModelState:
         self.metadata: dict = {}
         self.model_loaded: bool = False
         self.xgb_loaded: bool = False
+        self.feature_transform: str = "none"
         self.environment_warnings: list[str] = []
         self.load_error: Optional[str] = None
 
@@ -116,6 +118,7 @@ class ModelState:
         self.metadata = {}
         self.model_loaded = False
         self.xgb_loaded = False
+        self.feature_transform = "none"
         self.environment_warnings = []
         self.load_error = None
 
@@ -141,6 +144,14 @@ class ModelState:
                         f"Metadata feature schema mismatch: artifact has {meta_features}, "
                         f"service expects {FEATURE_ORDER}"
                     )
+
+                meta_transform = str(metadata.get("feature_transform", "none") or "none").lower()
+                if meta_transform not in SUPPORTED_FEATURE_TRANSFORMS:
+                    raise ValueError(
+                        f"Unsupported metadata feature_transform '{meta_transform}'. "
+                        f"Expected one of {sorted(SUPPORTED_FEATURE_TRANSFORMS)}."
+                    )
+                self.feature_transform = meta_transform
 
                 self.environment_warnings = _check_environment_compatibility(metadata)
                 load_calibration(metadata)
