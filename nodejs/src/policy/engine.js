@@ -107,7 +107,7 @@ function expandAction(actionName, threatData, sessionContext, { severity, reason
         severity,
         reason,
         deviceId: sessionContext.sourceDevice,
-        limit: 100,
+        limit: thresholds.getActionParameters().rate_limit_default ?? 100,
       });
     case 'force_re_auth':
       return makeAction('force_re_auth', sessionContext, { severity, reason });
@@ -269,8 +269,13 @@ function dedupeActions(actions) {
  * @returns {Array<object>} ordered action descriptors (Section 6.3 Output Schema)
  */
 function evaluate(threatData, sessionContext) {
-  if (!threatData || typeof threatData.threat_score !== 'number' || !threatData.level) {
-    throw new Error('evaluate() requires threatData with numeric threat_score and level');
+  if (
+    !threatData ||
+    typeof threatData.threat_score !== 'number' ||
+    !Number.isFinite(threatData.threat_score) ||
+    !threatData.level
+  ) {
+    throw new Error('evaluate() requires threatData with finite numeric threat_score and level');
   }
   if (!sessionContext || !sessionContext.sessionId) {
     throw new Error('evaluate() requires sessionContext with sessionId');

@@ -31,7 +31,7 @@ const thresholds = require('./thresholds');
  * descriptor produced by engine.evaluate(), calls the matching
  * executor method with the right arguments.
  */
-async function executeAction(executor, action) {
+async function executeAction(executor, action, context = {}) {
   switch (action.type) {
     case 'rotate_key':
       return executor.rotateSessionKey(action.sessionId);
@@ -50,14 +50,17 @@ async function executeAction(executor, action) {
     case 'verbose_logging':
       return executor.enableVerboseLogging(action.sessionId);
     case 'block_ip':
-      return executor.blockIP(action.sessionId);
+      return executor.blockIP(action.sessionId, action.durationSeconds, {
+        reason: action.reason,
+        ip: action.ip || context.sourceIP,
+        sourceDevice: context.sourceDevice,
+      });
     case 'full_session_reset':
       return executor.fullSessionReset(action.sessionId);
     case 'lock_account':
       // Account locking is a Gateway/Device-Registry concern outside the
-      // scope of Module 3; exposed here as a no-op hook so integrators
-      // can wire it up without modifying the engine.
-      return { success: true, skipped: true, reason: 'lock_account not implemented in Module 3' };
+      // scope of Module 3; report skipped/unsuccessful honestly until wired.
+      return { success: false, skipped: true, reason: 'lock_account not implemented in Module 3' };
     default:
       throw new Error(`Unknown action type: ${action.type}`);
   }

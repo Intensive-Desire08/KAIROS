@@ -964,18 +964,26 @@ class ActionExecutor {
   /**
    * blockIP() — Section 6.5. durationSeconds defaults to
    * action_parameters.block_duration_seconds (2 hours).
+   * Accepts optional snapshot details so blocking still succeeds if an earlier
+   * action (e.g. force_re_auth) already terminated the session.
    */
-  async blockIP(sessionId, durationSeconds) {
-    let session;
-    try {
-      session = this._requireSession(sessionId);
-    } catch (err) {
+  async blockIP(sessionId, durationSeconds, options = {}) {
+    let session = null;
+    if (this.sessionManager && typeof this.sessionManager.getSession === 'function') {
+      session = this.sessionManager.getSession(sessionId);
+    }
+    const targetIP = (session && session.sourceIP) || options.ip || null;
+    const sourceDevice = (session && session.sourceDevice) || options.sourceDevice || undefined;
+    const blockReason = options.reason || 'dos_detected';
+
+    if (!session && !targetIP) {
+      const error = `INVALID_SESSION: no session found for ${sessionId}`;
       jsonLog(this.logger, 'error', 'action_failed', {
         action: 'block_ip',
         session_id: sessionId,
-        error: err.message,
+        error,
       });
-      return { success: false, error: err.message };
+      return { success: false, error };
     }
 
     if (!this.blocklist) {
@@ -987,7 +995,7 @@ class ActionExecutor {
       return { success: false, error: 'Blocklist unavailable' };
     }
 
-    if (!session.sourceIP) {
+    if (!targetIP) {
       jsonLog(this.logger, 'warn', 'action_failed', {
         action: 'block_ip',
         session_id: sessionId,
@@ -996,28 +1004,28 @@ class ActionExecutor {
       return { success: false, error: 'Session has no sourceIP to block' };
     }
 
-    const alreadyBlocked = this.blocklist.isBlocked(session.sourceIP);
-    const result = this.blocklist.addIP(session.sourceIP, {
-      reason: 'dos_detected',
+    const alreadyBlocked = this.blocklist.isBlocked(targetIP);
+    const result = this.blocklist.addIP(targetIP, {
+      reason: blockReason,
       sessionId,
-      sourceDevice: session.sourceDevice,
+      sourceDevice,
       durationSeconds,
     });
 
     if (alreadyBlocked) {
       jsonLog(this.logger, 'info', 'ip_blocked', {
         session_id: sessionId,
-        ip: session.sourceIP,
+        ip: targetIP,
         note: 'already blocked, skipped duplicate',
       });
     } else {
       if (this.sessionManager) {
-        this.sessionManager.terminateSessionsByIP(session.sourceIP);
+        this.sessionManager.terminateSessionsByIP(targetIP);
       }
       jsonLog(this.logger, 'warn', 'ip_blocked', {
         session_id: sessionId,
-        ip: session.sourceIP,
-        reason: 'dos_detected',
+        ip: targetIP,
+        reason: blockReason,
         duration_seconds: durationSeconds ?? thresholds.getActionParameters().block_duration_seconds,
         expires_at: result.expiresAt ? new Date(result.expiresAt).toISOString() : undefined,
       });
@@ -1032,7 +1040,7 @@ class ActionExecutor {
       });
     }
 
-    return { success: true, ip: session.sourceIP, expiresAt: result.expiresAt };
+    return { success: true, ip: targetIP, reason: blockReason, expiresAt: result.expiresAt };
   }
 
   /**
@@ -1121,9 +1129,12 @@ class ActionExecutor {
    * enableVerboseLogging() — Section 6.5.
    */
   enableVerboseLogging(sessionId) {
-    if (this.sessionManager && typeof this.sessionManager.setLogLevel === 'function') {
-      this.sessionManager.setLogLevel(sessionId, 'debug');
+    if (!this.sessionManager || typeof this.sessionManager.setLogLevel !== 'function') {
+      const reason = 'setLogLevel not implemented on sessionManager';
+      jsonLog(this.logger, 'warn', 'verbose_logging_skipped', { session_id: sessionId, reason });
+      return { success: false, skipped: true, sessionId, reason };
     }
+    this.sessionManager.setLogLevel(sessionId, 'debug');
     jsonLog(this.logger, 'info', 'verbose_logging_enabled', { session_id: sessionId });
     return { success: true, sessionId };
   }
@@ -1175,40 +1186,65 @@ class ActionExecutor {
       return { success: false, error: err.message };
     }
 
-    try {
-      if (this.sessionManager) {
-        this.sessionManager.terminateAllSessionsForDevice(session.sourceDevice);
-        this.sessionManager.terminateAllSessionsForDevice(session.targetDevice);
+    const errors = [];
+    const runStep = (step, fn) => {
+      try {
+        fn();
+      } catch (err) {
+        errors.push(`${step}: ${err.message}`);
+        jsonLog(this.logger, 'error', 'action_failed', {
+          action: 'full_session_reset',
+          step,
+          session_id: sessionId,
+          error: err.message,
+        });
       }
-      if (this.blocklist) {
-        if (session.sourceIP) {
-          this.blocklist.addIP(session.sourceIP, { reason: 'severe_threat_detected', sessionId });
-        }
-        if (session.targetIP) {
-          this.blocklist.addIP(session.targetIP, { reason: 'severe_threat_detected', sessionId });
-        }
+    };
+
+    if (this.sessionManager) {
+      runStep('terminate_source_sessions', () =>
+        this.sessionManager.terminateAllSessionsForDevice(session.sourceDevice)
+      );
+      runStep('terminate_target_sessions', () =>
+        this.sessionManager.terminateAllSessionsForDevice(session.targetDevice)
+      );
+    }
+    if (this.blocklist) {
+      if (session.sourceIP) {
+        runStep('block_source_ip', () =>
+          this.blocklist.addIP(session.sourceIP, { reason: 'severe_threat_detected', sessionId })
+        );
       }
-      if (this.deviceRegistry) {
-        this.deviceRegistry.clearRegistration(session.sourceDevice);
-        this.deviceRegistry.clearRegistration(session.targetDevice);
+      if (session.targetIP) {
+        runStep('block_target_ip', () =>
+          this.blocklist.addIP(session.targetIP, { reason: 'severe_threat_detected', sessionId })
+        );
       }
-    } catch (err) {
-      jsonLog(this.logger, 'error', 'action_failed', {
-        action: 'full_session_reset',
-        session_id: sessionId,
-        error: err.message,
-      });
-      // Continue — Section 6.8: "attempt to continue" on failure
+    }
+    if (this.deviceRegistry) {
+      runStep('clear_source_registration', () =>
+        this.deviceRegistry.clearRegistration(session.sourceDevice)
+      );
+      runStep('clear_target_registration', () =>
+        this.deviceRegistry.clearRegistration(session.targetDevice)
+      );
     }
 
-    jsonLog(this.logger, 'critical', 'full_reset_executed', {
+    const success = errors.length === 0;
+    jsonLog(this.logger, success ? 'critical' : 'error', success ? 'full_reset_executed' : 'full_reset_partial_failure', {
       session_id: sessionId,
       source_device: session.sourceDevice,
       target_device: session.targetDevice,
       reason: 'severe_threat_detected',
+      ...(errors.length > 0 ? { errors } : {}),
     });
 
-    return { success: true, sourceDevice: session.sourceDevice, targetDevice: session.targetDevice };
+    return {
+      success,
+      sourceDevice: session.sourceDevice,
+      targetDevice: session.targetDevice,
+      ...(errors.length > 0 ? { errors } : {}),
+    };
   }
 }
 

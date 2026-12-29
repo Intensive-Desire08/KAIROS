@@ -257,9 +257,20 @@ class GatewayPipeline {
     };
 
     const actions = this.policyEngine.evaluate(threat, sessionContext);
+    // Snapshot session details BEFORE running actions so follow-up actions
+    // (e.g. block_ip after force_re_auth terminates the session) still execute.
+    const existingSession =
+      this.sessionManager && typeof this.sessionManager.getSession === 'function'
+        ? this.sessionManager.getSession(sessionId)
+        : null;
+    const actionContext = {
+      sourceIP: (existingSession && existingSession.sourceIP) || sourceIP,
+      sourceDevice: (existingSession && existingSession.sourceDevice) || source,
+      targetDevice: (existingSession && existingSession.targetDevice) || target,
+    };
     const results = [];
     for (const action of actions) {
-      const outcome = await executeAction(this.actionExecutor, action);
+      const outcome = await executeAction(this.actionExecutor, action, actionContext);
       results.push({ type: action.type, ...outcome });
       if (this.eventBus) {
         this.eventBus.emitEvent({
