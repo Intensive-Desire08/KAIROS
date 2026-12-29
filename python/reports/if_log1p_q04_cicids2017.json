@@ -1,0 +1,224 @@
+{
+  "experiment": "cicids2017_9f_if_log1p_q04_benign_calib",
+  "generated_at": "2026-12-28T06:23:49Z",
+  "runtime_seconds": 45.86,
+  "live_models_modified": false,
+  "dataset": "CIC-IDS2017 TrafficLabelling (REAL traffic, 9f zero imputation)",
+  "shared_transform_function": "ml_service.features.apply_log1p_transform",
+  "feature_transform": "log1p",
+  "features": [
+    "data_length",
+    "protocol_encoded",
+    "packet_rate",
+    "avg_packet_size",
+    "destination_diversity",
+    "session_duration",
+    "total_packets",
+    "port_spread_count",
+    "bidirectional_byte_ratio"
+  ],
+  "if_params": {
+    "n_estimators": 200,
+    "contamination": 0.01,
+    "max_samples": 1024,
+    "random_state": 42,
+    "bootstrap": false,
+    "n_jobs": -1,
+    "warm_start": false
+  },
+  "fit_time_s": 12.8,
+  "artifact_size_mb": 9.2283,
+  "latency_ms": {
+    "median_ms": 7.0915,
+    "p95_ms": 8.2656,
+    "p99_ms": 10.8063
+  },
+  "split_counts": {
+    "fit_train_windows": 45973,
+    "fit_train_benign_rows": 1062198,
+    "calib_windows": 9833,
+    "calib_benign_rows": 229023,
+    "tuning_windows": 9731,
+    "tuning_benign_rows": 225040,
+    "tuning_attack_rows": 58115,
+    "tuning_attack_counts": {
+      "DOS": 57213,
+      "BRUTE_FORCE": 899,
+      "PORT_SCAN": 3
+    },
+    "val_windows": 16170,
+    "val_benign_rows": 364336,
+    "val_attack_rows": 45234,
+    "val_attack_counts": {
+      "DOS": 43188,
+      "BRUTE_FORCE": 1517,
+      "PORT_SCAN": 529
+    },
+    "unseen_zero_day_rows": 2496,
+    "unseen_counts": {
+      "Bot": 1778,
+      "Web Attack - XSS": 651,
+      "Infiltration": 36,
+      "Web Attack - Sql Injection": 20,
+      "Heartbleed": 11
+    },
+    "all_four_splits_zero_window_overlap": true
+  },
+  "calibration": {
+    "split": "calib_benign_only",
+    "method": "np.quantile(raw_scores, target_fpr, method='lower')",
+    "target_max_fpr": 0.04,
+    "threshold_raw_score": -0.562636,
+    "score_median_calib": -0.438216,
+    "calib_benign_fpr": 0.04,
+    "calib_benign_rows": 229023,
+    "rule": "predicted_anomaly = (raw_score < threshold_raw_score)"
+  },
+  "tuning_split": {
+    "false_positive_rate": 0.0406,
+    "detection_rate": 0.5565,
+    "precision": 0.7798,
+    "recall": 0.5565,
+    "f1": 0.6495,
+    "roc_auc": 0.9545,
+    "pr_auc": 0.6883,
+    "confusion_matrix": {
+      "labels": [
+        "BENIGN",
+        "ATTACK"
+      ],
+      "matrix": [
+        [
+          215908,
+          9132
+        ],
+        [
+          25773,
+          32342
+        ]
+      ]
+    },
+    "per_attack": {
+      "BRUTE_FORCE": {
+        "support": 899,
+        "detected": 445,
+        "detection_rate": 0.495,
+        "roc_auc_vs_benign": 0.9508
+      },
+      "DOS": {
+        "support": 57213,
+        "detected": 31896,
+        "detection_rate": 0.5575,
+        "roc_auc_vs_benign": 0.9545
+      },
+      "PORT_SCAN": {
+        "support": 3,
+        "detected": 1,
+        "detection_rate": 0.3333,
+        "roc_auc_vs_benign": 0.8804
+      }
+    }
+  },
+  "validation_split_one_shot": {
+    "false_positive_rate": 0.0472,
+    "detection_rate": 0.6244,
+    "precision": 0.6214,
+    "recall": 0.6244,
+    "f1": 0.6229,
+    "roc_auc": 0.9545,
+    "pr_auc": 0.5342,
+    "confusion_matrix": {
+      "labels": [
+        "BENIGN",
+        "ATTACK"
+      ],
+      "matrix": [
+        [
+          347130,
+          17206
+        ],
+        [
+          16991,
+          28243
+        ]
+      ]
+    },
+    "per_attack": {
+      "BRUTE_FORCE": {
+        "support": 1517,
+        "detected": 770,
+        "detection_rate": 0.5076,
+        "roc_auc_vs_benign": 0.9478
+      },
+      "DOS": {
+        "support": 43188,
+        "detected": 26948,
+        "detection_rate": 0.624,
+        "roc_auc_vs_benign": 0.9543
+      },
+      "PORT_SCAN": {
+        "support": 529,
+        "detected": 525,
+        "detection_rate": 0.9924,
+        "roc_auc_vs_benign": 0.9841
+      }
+    },
+    "unseen_zero_day_overall": {
+      "false_positive_rate": 0.0472,
+      "detection_rate": 0.2825,
+      "precision": 0.0394,
+      "recall": 0.2825,
+      "f1": 0.0691,
+      "roc_auc": 0.8193,
+      "pr_auc": 0.0229,
+      "confusion_matrix": {
+        "labels": [
+          "BENIGN",
+          "ATTACK"
+        ],
+        "matrix": [
+          [
+            347130,
+            17206
+          ],
+          [
+            1791,
+            705
+          ]
+        ]
+      }
+    },
+    "unseen_zero_day_per_attack": {
+      "Bot": {
+        "support": 1778,
+        "detected": 44,
+        "detection_rate": 0.0247,
+        "roc_auc_vs_benign": 0.7661
+      },
+      "Heartbleed": {
+        "support": 11,
+        "detected": 11,
+        "detection_rate": 1.0,
+        "roc_auc_vs_benign": 0.9993
+      },
+      "Infiltration": {
+        "support": 36,
+        "detected": 31,
+        "detection_rate": 0.8611,
+        "roc_auc_vs_benign": 0.9643
+      },
+      "Web Attack - Sql Injection": {
+        "support": 20,
+        "detected": 0,
+        "detection_rate": 0.0,
+        "roc_auc_vs_benign": 0.8535
+      },
+      "Web Attack - XSS": {
+        "support": 651,
+        "detected": 619,
+        "detection_rate": 0.9508,
+        "roc_auc_vs_benign": 0.9526
+      }
+    }
+  }
+}

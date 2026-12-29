@@ -1,0 +1,4779 @@
+{
+  "experiment": "cicids2017_dev_followup_suite",
+  "label": "DEVELOPMENT TESTS ONLY \u2014 fresh_final_test strictly excluded",
+  "generated_at": "2026-12-28T07:34:53Z",
+  "runtime_seconds": 819.4,
+  "live_models_modified": false,
+  "fresh_final_test_used": false,
+  "dataset_meta": {
+    "fresh_final_test_windows_excluded": 8323,
+    "rows_excluded_as_fresh_final_test": 244395,
+    "dev_known_rows": 1963303,
+    "dev_unseen_rows": 2390
+  },
+  "src_dstport_trailing_distributions": {
+    "BENIGN": {
+      "n": 1686651,
+      "prev1m_pct_gt0": 0.6468,
+      "prev1m_p50": 5.0,
+      "prev1m_p90": 184.0,
+      "prev1m_p99": 648.0,
+      "prev5m_pct_gt0": 0.862,
+      "prev5m_p50": 97.0,
+      "prev5m_p90": 789.0,
+      "prev5m_p99": 1766.0
+    },
+    "FTP-Patator": {
+      "n": 4043,
+      "prev1m_pct_gt0": 0.9896,
+      "prev1m_p50": 131.0,
+      "prev1m_p90": 137.0,
+      "prev1m_p99": 145.0,
+      "prev5m_pct_gt0": 0.9995,
+      "prev5m_p50": 651.0,
+      "prev5m_p90": 666.0,
+      "prev5m_p99": 675.0
+    },
+    "SSH-Patator": {
+      "n": 2958,
+      "prev1m_pct_gt0": 0.9828,
+      "prev1m_p50": 98.0,
+      "prev1m_p90": 103.0,
+      "prev1m_p99": 110.0,
+      "prev5m_pct_gt0": 0.9828,
+      "prev5m_p50": 478.0,
+      "prev5m_p90": 492.0,
+      "prev5m_p99": 508.0
+    },
+    "Web Attack - Brute Force": {
+      "n": 1246,
+      "prev1m_pct_gt0": 0.9848,
+      "prev1m_p50": 39.0,
+      "prev1m_p90": 41.0,
+      "prev1m_p99": 42.0,
+      "prev5m_pct_gt0": 0.9984,
+      "prev5m_p50": 194.0,
+      "prev5m_p90": 196.0,
+      "prev5m_p99": 198.0
+    },
+    "PortScan": {
+      "n": 2575,
+      "prev1m_pct_gt0": 0.7612,
+      "prev1m_p50": 5.0,
+      "prev1m_p90": 35.0,
+      "prev1m_p99": 45.0,
+      "prev5m_pct_gt0": 0.7744,
+      "prev5m_p50": 19.0,
+      "prev5m_p90": 94.0,
+      "prev5m_p99": 139.0
+    },
+    "DDoS": {
+      "n": 114251,
+      "prev1m_pct_gt0": 0.9787,
+      "prev1m_p50": 6435.0,
+      "prev1m_p90": 6977.0,
+      "prev1m_p99": 8244.0,
+      "prev5m_pct_gt0": 0.9787,
+      "prev5m_p50": 31887.0,
+      "prev5m_p90": 33783.0,
+      "prev5m_p99": 34936.0
+    },
+    "DoS Hulk": {
+      "n": 134350,
+      "prev1m_pct_gt0": 0.9992,
+      "prev1m_p50": 13631.0,
+      "prev1m_p90": 14001.0,
+      "prev1m_p99": 16881.0,
+      "prev5m_pct_gt0": 1.0,
+      "prev5m_p50": 61865.0,
+      "prev5m_p90": 68614.0,
+      "prev5m_p99": 72557.0
+    },
+    "DoS Slowhttptest": {
+      "n": 4095,
+      "prev1m_pct_gt0": 0.7504,
+      "prev1m_p50": 70.0,
+      "prev1m_p90": 537.0,
+      "prev1m_p99": 1011.0,
+      "prev5m_pct_gt0": 1.0,
+      "prev5m_p50": 1013.0,
+      "prev5m_p90": 1660.0,
+      "prev5m_p99": 1660.0
+    },
+    "DoS slowloris": {
+      "n": 4895,
+      "prev1m_pct_gt0": 0.999,
+      "prev1m_p50": 262.0,
+      "prev1m_p90": 337.0,
+      "prev1m_p99": 401.0,
+      "prev5m_pct_gt0": 0.999,
+      "prev5m_p50": 1207.0,
+      "prev5m_p90": 1286.0,
+      "prev5m_p99": 1455.0
+    },
+    "DoS GoldenEye": {
+      "n": 8239,
+      "prev1m_pct_gt0": 0.7525,
+      "prev1m_p50": 1143.0,
+      "prev1m_p90": 2017.0,
+      "prev1m_p99": 2048.0,
+      "prev5m_pct_gt0": 1.0,
+      "prev5m_p50": 3659.0,
+      "prev5m_p90": 4316.0,
+      "prev5m_p99": 5858.0
+    }
+  },
+  "rules": {
+    "dos_packet_rate_gt": 1000.0,
+    "portscan_destination_diversity_gt": 50.0,
+    "failed_logins_available": false,
+    "activation_threshold": 0.5,
+    "xgb_override_thr": 0.8,
+    "max_calib_fpr": 0.045
+  },
+  "results_by_feature_set": {
+    "base_9f_log1p": {
+      "features": [
+        "data_length",
+        "protocol_encoded",
+        "packet_rate",
+        "avg_packet_size",
+        "destination_diversity",
+        "session_duration",
+        "total_packets",
+        "port_spread_count",
+        "bidirectional_byte_ratio"
+      ],
+      "feature_count": 9,
+      "morning_to_afternoon": {
+        "one_period_late_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.565513,
+            "score_median_calib": -0.448892,
+            "score_floor_calib": -0.682134,
+            "calib_rows": 20171,
+            "calib_if_only_fpr": 0.0448,
+            "calib_xgb_override_fpr": 0.0001,
+            "calib_combined_alert_fpr": 0.0449,
+            "calib_any_flag_fpr": 0.0451
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0699,
+              "dr": 0.925,
+              "precision": 0.6489,
+              "recall": 0.925,
+              "f1": 0.7627,
+              "roc_auc": 0.9375,
+              "pr_auc": 0.475,
+              "confusion_matrix": [
+                [
+                  797204,
+                  59957
+                ],
+                [
+                  8981,
+                  110808
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0702,
+              "dr": 0.9372,
+              "precision": 0.6512,
+              "recall": 0.9372,
+              "f1": 0.7685,
+              "roc_auc": 0.9689,
+              "pr_auc": 0.7358,
+              "confusion_matrix": [
+                [
+                  797026,
+                  60135
+                ],
+                [
+                  7521,
+                  112268
+                ]
+              ],
+              "any_flag_fpr": 0.0704,
+              "any_flag_dr": 0.9384
+            },
+            "xgb_only_fpr": 0.0002,
+            "xgb_only_dr": 0.6027,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9423,
+                "xgb_dr": 0.631,
+                "hybrid_dr": 0.9548,
+                "any_flag_dr": 0.9559,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.0,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8843,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8905,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.2945,
+                "xgb_dr": 0.0041,
+                "hybrid_dr": 0.2982,
+                "any_flag_dr": 0.3049,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8235,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8235,
+              "any_flag_dr": 0.8235,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8667
+        },
+        "one_day_mon_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.553185,
+            "score_median_calib": -0.45011,
+            "score_floor_calib": -0.656261,
+            "calib_rows": 49582,
+            "calib_if_only_fpr": 0.0449,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0451
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0807,
+              "dr": 0.974,
+              "precision": 0.6279,
+              "recall": 0.974,
+              "f1": 0.7635,
+              "roc_auc": 0.9375,
+              "pr_auc": 0.475,
+              "confusion_matrix": [
+                [
+                  788015,
+                  69146
+                ],
+                [
+                  3119,
+                  116670
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0809,
+              "dr": 0.9741,
+              "precision": 0.6273,
+              "recall": 0.9741,
+              "f1": 0.7632,
+              "roc_auc": 0.9626,
+              "pr_auc": 0.6452,
+              "confusion_matrix": [
+                [
+                  787845,
+                  69316
+                ],
+                [
+                  3105,
+                  116684
+                ]
+              ],
+              "any_flag_fpr": 0.0812,
+              "any_flag_dr": 0.9752
+            },
+            "xgb_only_fpr": 0.0002,
+            "xgb_only_dr": 0.6027,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9774,
+                "xgb_dr": 0.631,
+                "hybrid_dr": 0.9774,
+                "any_flag_dr": 0.9784,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.2,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8905,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8905,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.9148,
+                "xgb_dr": 0.0041,
+                "hybrid_dr": 0.9185,
+                "any_flag_dr": 0.9253,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8824,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8824,
+              "any_flag_dr": 0.8824,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.9111
+        },
+        "multi_day_all_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.552303,
+            "score_median_calib": -0.439062,
+            "score_floor_calib": -0.665543,
+            "calib_rows": 173765,
+            "calib_if_only_fpr": 0.0449,
+            "calib_xgb_override_fpr": 0.0001,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0454
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0816,
+              "dr": 0.9752,
+              "precision": 0.6255,
+              "recall": 0.9752,
+              "f1": 0.7622,
+              "roc_auc": 0.9375,
+              "pr_auc": 0.475,
+              "confusion_matrix": [
+                [
+                  787217,
+                  69944
+                ],
+                [
+                  2965,
+                  116824
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0818,
+              "dr": 0.9754,
+              "precision": 0.625,
+              "recall": 0.9754,
+              "f1": 0.7618,
+              "roc_auc": 0.9639,
+              "pr_auc": 0.661,
+              "confusion_matrix": [
+                [
+                  787047,
+                  70114
+                ],
+                [
+                  2951,
+                  116838
+                ]
+              ],
+              "any_flag_fpr": 0.0823,
+              "any_flag_dr": 0.9765
+            },
+            "xgb_only_fpr": 0.0002,
+            "xgb_only_dr": 0.6027,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9787,
+                "xgb_dr": 0.631,
+                "hybrid_dr": 0.9787,
+                "any_flag_dr": 0.9797,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.2,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8905,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8905,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.9155,
+                "xgb_dr": 0.0041,
+                "hybrid_dr": 0.9192,
+                "any_flag_dr": 0.926,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8824,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8824,
+              "any_flag_dr": 0.8824,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.9111
+        },
+        "worst_day_all_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.56012,
+            "score_median_calib": -0.439062,
+            "score_floor_calib": -0.681178,
+            "calib_rows": 173765,
+            "calib_combined_alert_fpr": 0.0372,
+            "calib_any_flag_fpr": 0.0376,
+            "worst_day": "2017-07-04",
+            "per_day_if_raw_thresholds": {
+              "2017-07-03": -0.553185,
+              "2017-07-04": -0.56012,
+              "2017-07-05": -0.556191,
+              "2017-07-06": -0.536917,
+              "2017-07-07": -0.549303
+            }
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0742,
+              "dr": 0.9638,
+              "precision": 0.6447,
+              "recall": 0.9638,
+              "f1": 0.7726,
+              "roc_auc": 0.9375,
+              "pr_auc": 0.475,
+              "confusion_matrix": [
+                [
+                  793536,
+                  63625
+                ],
+                [
+                  4335,
+                  115454
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0744,
+              "dr": 0.9663,
+              "precision": 0.6447,
+              "recall": 0.9663,
+              "f1": 0.7734,
+              "roc_auc": 0.9678,
+              "pr_auc": 0.7172,
+              "confusion_matrix": [
+                [
+                  793362,
+                  63799
+                ],
+                [
+                  4037,
+                  115752
+                ]
+              ],
+              "any_flag_fpr": 0.0749,
+              "any_flag_dr": 0.9675
+            },
+            "xgb_only_fpr": 0.0002,
+            "xgb_only_dr": 0.6027,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9685,
+                "xgb_dr": 0.631,
+                "hybrid_dr": 0.9709,
+                "any_flag_dr": 0.9719,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.2,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8866,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8905,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.8509,
+                "xgb_dr": 0.0041,
+                "hybrid_dr": 0.8546,
+                "any_flag_dr": 0.8614,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8529,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8529,
+              "any_flag_dr": 0.8529,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8889
+        }
+      },
+      "mon_thu_to_friday": {
+        "one_period_thu_pm": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.548314,
+            "score_median_calib": -0.436934,
+            "score_floor_calib": -0.659695,
+            "calib_rows": 30681,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0451
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1211,
+              "dr": 0.9727,
+              "precision": 0.7407,
+              "recall": 0.9727,
+              "f1": 0.841,
+              "roc_auc": 0.8978,
+              "pr_auc": 0.5708,
+              "confusion_matrix": [
+                [
+                  288819,
+                  39789
+                ],
+                [
+                  3193,
+                  113633
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1211,
+              "dr": 0.9727,
+              "precision": 0.7406,
+              "recall": 0.9727,
+              "f1": 0.841,
+              "roc_auc": 0.9318,
+              "pr_auc": 0.6868,
+              "confusion_matrix": [
+                [
+                  288812,
+                  39796
+                ],
+                [
+                  3185,
+                  113641
+                ]
+              ],
+              "any_flag_fpr": 0.1215,
+              "any_flag_dr": 0.9741
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6176,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9746,
+                "xgb_dr": 0.6308,
+                "hybrid_dr": 0.9746,
+                "any_flag_dr": 0.9759,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8874,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0729,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0729,
+              "any_flag_dr": 0.0729,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0729
+        },
+        "one_day_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.542429,
+            "score_median_calib": -0.434974,
+            "score_floor_calib": -0.649883,
+            "calib_rows": 56750,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0451
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1274,
+              "dr": 0.9798,
+              "precision": 0.7322,
+              "recall": 0.9798,
+              "f1": 0.8381,
+              "roc_auc": 0.8978,
+              "pr_auc": 0.5709,
+              "confusion_matrix": [
+                [
+                  286745,
+                  41863
+                ],
+                [
+                  2357,
+                  114469
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1274,
+              "dr": 0.9799,
+              "precision": 0.7322,
+              "recall": 0.9799,
+              "f1": 0.8381,
+              "roc_auc": 0.9295,
+              "pr_auc": 0.6766,
+              "confusion_matrix": [
+                [
+                  286738,
+                  41870
+                ],
+                [
+                  2349,
+                  114477
+                ]
+              ],
+              "any_flag_fpr": 0.1278,
+              "any_flag_dr": 0.9812
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6176,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9819,
+                "xgb_dr": 0.6308,
+                "hybrid_dr": 0.9819,
+                "any_flag_dr": 0.9832,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8874,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0741,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0741,
+              "any_flag_dr": 0.0741,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0741
+        },
+        "one_day_wed": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.565621,
+            "score_median_calib": -0.43599,
+            "score_floor_calib": -0.695253,
+            "calib_rows": 55704,
+            "calib_if_only_fpr": 0.0449,
+            "calib_xgb_override_fpr": 0.0001,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1079,
+              "dr": 0.8481,
+              "precision": 0.7365,
+              "recall": 0.8481,
+              "f1": 0.7884,
+              "roc_auc": 0.8978,
+              "pr_auc": 0.5708,
+              "confusion_matrix": [
+                [
+                  293165,
+                  35443
+                ],
+                [
+                  17746,
+                  99080
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1079,
+              "dr": 0.8849,
+              "precision": 0.7446,
+              "recall": 0.8849,
+              "f1": 0.8087,
+              "roc_auc": 0.9577,
+              "pr_auc": 0.8727,
+              "confusion_matrix": [
+                [
+                  293153,
+                  35455
+                ],
+                [
+                  13446,
+                  103380
+                ]
+              ],
+              "any_flag_fpr": 0.108,
+              "any_flag_dr": 0.8862
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6176,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.8473,
+                "xgb_dr": 0.6308,
+                "hybrid_dr": 0.8848,
+                "any_flag_dr": 0.8861,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8819,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0245,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0245,
+              "any_flag_dr": 0.0245,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0245
+        },
+        "one_day_mon": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.546392,
+            "score_median_calib": -0.439144,
+            "score_floor_calib": -0.65364,
+            "calib_rows": 80259,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0454
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1229,
+              "dr": 0.9766,
+              "precision": 0.7385,
+              "recall": 0.9766,
+              "f1": 0.841,
+              "roc_auc": 0.8978,
+              "pr_auc": 0.5709,
+              "confusion_matrix": [
+                [
+                  288213,
+                  40395
+                ],
+                [
+                  2738,
+                  114088
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1229,
+              "dr": 0.9766,
+              "precision": 0.7385,
+              "recall": 0.9766,
+              "f1": 0.841,
+              "roc_auc": 0.9301,
+              "pr_auc": 0.6789,
+              "confusion_matrix": [
+                [
+                  288206,
+                  40402
+                ],
+                [
+                  2730,
+                  114096
+                ]
+              ],
+              "any_flag_fpr": 0.1234,
+              "any_flag_dr": 0.978
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6176,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9786,
+                "xgb_dr": 0.6308,
+                "hybrid_dr": 0.9786,
+                "any_flag_dr": 0.9799,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8874,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0729,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0729,
+              "any_flag_dr": 0.0729,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0729
+        },
+        "multi_day_mon_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.550977,
+            "score_median_calib": -0.436097,
+            "score_floor_calib": -0.665857,
+            "calib_rows": 259891,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0453
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1184,
+              "dr": 0.9708,
+              "precision": 0.7446,
+              "recall": 0.9708,
+              "f1": 0.8428,
+              "roc_auc": 0.8978,
+              "pr_auc": 0.5708,
+              "confusion_matrix": [
+                [
+                  289702,
+                  38906
+                ],
+                [
+                  3415,
+                  113411
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1184,
+              "dr": 0.9708,
+              "precision": 0.7445,
+              "recall": 0.9708,
+              "f1": 0.8428,
+              "roc_auc": 0.9335,
+              "pr_auc": 0.6945,
+              "confusion_matrix": [
+                [
+                  289694,
+                  38914
+                ],
+                [
+                  3407,
+                  113419
+                ]
+              ],
+              "any_flag_fpr": 0.1189,
+              "any_flag_dr": 0.9722
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6176,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9726,
+                "xgb_dr": 0.6308,
+                "hybrid_dr": 0.9726,
+                "any_flag_dr": 0.974,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8874,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0717,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0717,
+              "any_flag_dr": 0.0717,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0717
+        },
+        "worst_day_mon_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.565621,
+            "score_median_calib": -0.436097,
+            "score_floor_calib": -0.695145,
+            "calib_rows": 259891,
+            "calib_combined_alert_fpr": 0.0322,
+            "calib_any_flag_fpr": 0.0324,
+            "worst_day": "2017-07-05",
+            "per_day_if_raw_thresholds": {
+              "2017-07-03": -0.546392,
+              "2017-07-04": -0.552075,
+              "2017-07-05": -0.565621,
+              "2017-07-06": -0.542429
+            }
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1079,
+              "dr": 0.8481,
+              "precision": 0.7365,
+              "recall": 0.8481,
+              "f1": 0.7884,
+              "roc_auc": 0.8978,
+              "pr_auc": 0.5708,
+              "confusion_matrix": [
+                [
+                  293165,
+                  35443
+                ],
+                [
+                  17746,
+                  99080
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1079,
+              "dr": 0.8849,
+              "precision": 0.7446,
+              "recall": 0.8849,
+              "f1": 0.8087,
+              "roc_auc": 0.9577,
+              "pr_auc": 0.872,
+              "confusion_matrix": [
+                [
+                  293153,
+                  35455
+                ],
+                [
+                  13446,
+                  103380
+                ]
+              ],
+              "any_flag_fpr": 0.108,
+              "any_flag_dr": 0.8862
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6176,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.8473,
+                "xgb_dr": 0.6308,
+                "hybrid_dr": 0.8848,
+                "any_flag_dr": 0.8861,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8819,
+                "xgb_dr": 0.0353,
+                "hybrid_dr": 0.8905,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0245,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0245,
+              "any_flag_dr": 0.0245,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0245
+        }
+      },
+      "loto": {
+        "DDoS": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 114251,
+          "tune_ben_fpr_if": 0.0315,
+          "tune_ben_fpr_hybrid": 0.0315,
+          "tune_ben_any_flag_fpr": 0.0315,
+          "held_out_tool": {
+            "support": 114251,
+            "if_dr": 0.1592,
+            "xgb_dr": 0.6308,
+            "hybrid_dr": 0.6985,
+            "hybrid_any_flag_dr": 0.7045,
+            "hybrid_detected": 79809,
+            "if_roc_auc": 0.9602,
+            "hybrid_roc_auc": 0.9838,
+            "top_label": "DOS"
+          }
+        },
+        "DoS Hulk": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 134350,
+          "tune_ben_fpr_if": 0.0315,
+          "tune_ben_fpr_hybrid": 0.0315,
+          "tune_ben_any_flag_fpr": 0.0315,
+          "held_out_tool": {
+            "support": 134350,
+            "if_dr": 0.3869,
+            "xgb_dr": 0.9419,
+            "hybrid_dr": 0.946,
+            "hybrid_any_flag_dr": 0.9468,
+            "hybrid_detected": 127100,
+            "if_roc_auc": 0.9609,
+            "hybrid_roc_auc": 0.9933,
+            "top_label": "DOS"
+          }
+        },
+        "DoS GoldenEye": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 8239,
+          "tune_ben_fpr_if": 0.0315,
+          "tune_ben_fpr_hybrid": 0.0315,
+          "tune_ben_any_flag_fpr": 0.0316,
+          "held_out_tool": {
+            "support": 8239,
+            "if_dr": 0.2251,
+            "xgb_dr": 0.89,
+            "hybrid_dr": 0.8903,
+            "hybrid_any_flag_dr": 0.9377,
+            "hybrid_detected": 7335,
+            "if_roc_auc": 0.949,
+            "hybrid_roc_auc": 0.9907,
+            "top_label": "DOS"
+          }
+        },
+        "DoS slowloris": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 4895,
+          "tune_ben_fpr_if": 0.0315,
+          "tune_ben_fpr_hybrid": 0.0315,
+          "tune_ben_any_flag_fpr": 0.0316,
+          "held_out_tool": {
+            "support": 4895,
+            "if_dr": 0.6125,
+            "xgb_dr": 0.4219,
+            "hybrid_dr": 0.7052,
+            "hybrid_any_flag_dr": 0.7054,
+            "hybrid_detected": 3452,
+            "if_roc_auc": 0.965,
+            "hybrid_roc_auc": 0.9723,
+            "top_label": "NONE"
+          }
+        },
+        "DoS Slowhttptest": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 4095,
+          "tune_ben_fpr_if": 0.0315,
+          "tune_ben_fpr_hybrid": 0.0315,
+          "tune_ben_any_flag_fpr": 0.0317,
+          "held_out_tool": {
+            "support": 4095,
+            "if_dr": 0.9199,
+            "xgb_dr": 0.6586,
+            "hybrid_dr": 0.9245,
+            "hybrid_any_flag_dr": 0.9248,
+            "hybrid_detected": 3786,
+            "if_roc_auc": 0.987,
+            "hybrid_roc_auc": 0.992,
+            "top_label": "DOS"
+          }
+        },
+        "FTP-Patator": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 4043,
+          "tune_ben_fpr_if": 0.0315,
+          "tune_ben_fpr_hybrid": 0.0315,
+          "tune_ben_any_flag_fpr": 0.0316,
+          "held_out_tool": {
+            "support": 4043,
+            "if_dr": 0.0,
+            "xgb_dr": 0.0005,
+            "hybrid_dr": 0.0005,
+            "hybrid_any_flag_dr": 0.004,
+            "hybrid_detected": 2,
+            "if_roc_auc": 0.9404,
+            "hybrid_roc_auc": 0.9405,
+            "top_label": "NONE"
+          }
+        },
+        "SSH-Patator": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 2958,
+          "tune_ben_fpr_if": 0.0315,
+          "tune_ben_fpr_hybrid": 0.0315,
+          "tune_ben_any_flag_fpr": 0.0316,
+          "held_out_tool": {
+            "support": 2958,
+            "if_dr": 0.0233,
+            "xgb_dr": 0.0024,
+            "hybrid_dr": 0.0257,
+            "hybrid_any_flag_dr": 0.0301,
+            "hybrid_detected": 76,
+            "if_roc_auc": 0.953,
+            "hybrid_roc_auc": 0.9533,
+            "top_label": "NONE"
+          }
+        },
+        "Web Attack - Brute Force": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 1246,
+          "tune_ben_fpr_if": 0.0315,
+          "tune_ben_fpr_hybrid": 0.0315,
+          "tune_ben_any_flag_fpr": 0.0316,
+          "held_out_tool": {
+            "support": 1246,
+            "if_dr": 0.0506,
+            "xgb_dr": 0.0024,
+            "hybrid_dr": 0.053,
+            "hybrid_any_flag_dr": 0.8387,
+            "hybrid_detected": 66,
+            "if_roc_auc": 0.9539,
+            "hybrid_roc_auc": 0.954,
+            "top_label": "DOS"
+          }
+        },
+        "PortScan": {
+          "macro_class": "PORT_SCAN",
+          "support_excl_fresh_final": 2575,
+          "tune_ben_fpr_if": 0.0315,
+          "tune_ben_fpr_hybrid": 0.0315,
+          "tune_ben_any_flag_fpr": 0.0316,
+          "held_out_tool": {
+            "support": 2575,
+            "if_dr": 0.8773,
+            "xgb_dr": 0.035,
+            "hybrid_dr": 0.8905,
+            "hybrid_any_flag_dr": 0.8905,
+            "hybrid_detected": 2293,
+            "if_roc_auc": 0.9654,
+            "hybrid_roc_auc": 0.9661,
+            "top_label": "NONE"
+          }
+        }
+      }
+    },
+    "t1m_volume": {
+      "features": [
+        "data_length",
+        "protocol_encoded",
+        "packet_rate",
+        "avg_packet_size",
+        "destination_diversity",
+        "session_duration",
+        "total_packets",
+        "port_spread_count",
+        "bidirectional_byte_ratio",
+        "src_prev1m_flow_count",
+        "src_prev1m_total_packets",
+        "src_prev1m_total_bytes"
+      ],
+      "feature_count": 12,
+      "morning_to_afternoon": {
+        "one_period_late_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.555328,
+            "score_median_calib": -0.455123,
+            "score_floor_calib": -0.655533,
+            "calib_rows": 20171,
+            "calib_if_only_fpr": 0.0448,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.0448,
+            "calib_any_flag_fpr": 0.0449
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0763,
+              "dr": 0.9726,
+              "precision": 0.6405,
+              "recall": 0.9726,
+              "f1": 0.7724,
+              "roc_auc": 0.9616,
+              "pr_auc": 0.585,
+              "confusion_matrix": [
+                [
+                  791761,
+                  65400
+                ],
+                [
+                  3280,
+                  116509
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0763,
+              "dr": 0.9743,
+              "precision": 0.6408,
+              "recall": 0.9743,
+              "f1": 0.7731,
+              "roc_auc": 0.9808,
+              "pr_auc": 0.7566,
+              "confusion_matrix": [
+                [
+                  791741,
+                  65420
+                ],
+                [
+                  3081,
+                  116708
+                ]
+              ],
+              "any_flag_fpr": 0.0765,
+              "any_flag_dr": 0.9745
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9313,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.999,
+                "xgb_dr": 0.9701,
+                "hybrid_dr": 0.999,
+                "any_flag_dr": 0.999,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.2,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8847,
+                "xgb_dr": 0.2039,
+                "hybrid_dr": 0.8854,
+                "any_flag_dr": 0.8854,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.0301,
+                "xgb_dr": 0.0659,
+                "hybrid_dr": 0.096,
+                "any_flag_dr": 0.1068,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8235,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8235,
+              "any_flag_dr": 0.8235,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8667
+        },
+        "one_day_mon_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.547047,
+            "score_median_calib": -0.450123,
+            "score_floor_calib": -0.643971,
+            "calib_rows": 49582,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0864,
+              "dr": 0.9739,
+              "precision": 0.6118,
+              "recall": 0.9739,
+              "f1": 0.7515,
+              "roc_auc": 0.9617,
+              "pr_auc": 0.5851,
+              "confusion_matrix": [
+                [
+                  783141,
+                  74020
+                ],
+                [
+                  3124,
+                  116665
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0864,
+              "dr": 0.9751,
+              "precision": 0.6121,
+              "recall": 0.9751,
+              "f1": 0.7521,
+              "roc_auc": 0.9773,
+              "pr_auc": 0.7205,
+              "confusion_matrix": [
+                [
+                  783124,
+                  74037
+                ],
+                [
+                  2978,
+                  116811
+                ]
+              ],
+              "any_flag_fpr": 0.0865,
+              "any_flag_dr": 0.9754
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9313,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9997,
+                "xgb_dr": 0.9701,
+                "hybrid_dr": 0.9997,
+                "any_flag_dr": 0.9997,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.2,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8854,
+                "xgb_dr": 0.2039,
+                "hybrid_dr": 0.8854,
+                "any_flag_dr": 0.8854,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.0575,
+                "xgb_dr": 0.0659,
+                "hybrid_dr": 0.1062,
+                "any_flag_dr": 0.1163,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8235,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8235,
+              "any_flag_dr": 0.8235,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8667
+        },
+        "multi_day_all_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.545607,
+            "score_median_calib": -0.444593,
+            "score_floor_calib": -0.64662,
+            "calib_rows": 173765,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0451
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0885,
+              "dr": 0.9741,
+              "precision": 0.606,
+              "recall": 0.9741,
+              "f1": 0.7472,
+              "roc_auc": 0.9617,
+              "pr_auc": 0.585,
+              "confusion_matrix": [
+                [
+                  781307,
+                  75854
+                ],
+                [
+                  3107,
+                  116682
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0885,
+              "dr": 0.9752,
+              "precision": 0.6063,
+              "recall": 0.9752,
+              "f1": 0.7477,
+              "roc_auc": 0.9783,
+              "pr_auc": 0.7301,
+              "confusion_matrix": [
+                [
+                  781291,
+                  75870
+                ],
+                [
+                  2965,
+                  116824
+                ]
+              ],
+              "any_flag_fpr": 0.0886,
+              "any_flag_dr": 0.9755
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9313,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9997,
+                "xgb_dr": 0.9701,
+                "hybrid_dr": 0.9997,
+                "any_flag_dr": 0.9997,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.2,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8854,
+                "xgb_dr": 0.2039,
+                "hybrid_dr": 0.8854,
+                "any_flag_dr": 0.8854,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.0632,
+                "xgb_dr": 0.0659,
+                "hybrid_dr": 0.1105,
+                "any_flag_dr": 0.12,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8235,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8235,
+              "any_flag_dr": 0.8235,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8667
+        },
+        "worst_day_all_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.550698,
+            "score_median_calib": -0.444593,
+            "score_floor_calib": -0.656803,
+            "calib_rows": 173765,
+            "calib_combined_alert_fpr": 0.0375,
+            "calib_any_flag_fpr": 0.0376,
+            "worst_day": "2017-07-05",
+            "per_day_if_raw_thresholds": {
+              "2017-07-03": -0.547047,
+              "2017-07-04": -0.548819,
+              "2017-07-05": -0.550698,
+              "2017-07-06": -0.534931,
+              "2017-07-07": -0.540626
+            }
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0815,
+              "dr": 0.9733,
+              "precision": 0.6254,
+              "recall": 0.9733,
+              "f1": 0.7615,
+              "roc_auc": 0.9616,
+              "pr_auc": 0.585,
+              "confusion_matrix": [
+                [
+                  787316,
+                  69845
+                ],
+                [
+                  3201,
+                  116588
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0815,
+              "dr": 0.9746,
+              "precision": 0.6256,
+              "recall": 0.9746,
+              "f1": 0.7621,
+              "roc_auc": 0.9812,
+              "pr_auc": 0.7608,
+              "confusion_matrix": [
+                [
+                  787298,
+                  69863
+                ],
+                [
+                  3039,
+                  116750
+                ]
+              ],
+              "any_flag_fpr": 0.0816,
+              "any_flag_dr": 0.9749
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9313,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9993,
+                "xgb_dr": 0.9701,
+                "hybrid_dr": 0.9993,
+                "any_flag_dr": 0.9993,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.2,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8854,
+                "xgb_dr": 0.2039,
+                "hybrid_dr": 0.8854,
+                "any_flag_dr": 0.8854,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.0473,
+                "xgb_dr": 0.0659,
+                "hybrid_dr": 0.1014,
+                "any_flag_dr": 0.1122,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8235,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8235,
+              "any_flag_dr": 0.8235,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8667
+        }
+      },
+      "mon_thu_to_friday": {
+        "one_period_thu_pm": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.546838,
+            "score_median_calib": -0.446654,
+            "score_floor_calib": -0.647021,
+            "calib_rows": 30681,
+            "calib_if_only_fpr": 0.0449,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.0449,
+            "calib_any_flag_fpr": 0.0449
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1147,
+              "dr": 0.9971,
+              "precision": 0.7555,
+              "recall": 0.9971,
+              "f1": 0.8596,
+              "roc_auc": 0.9208,
+              "pr_auc": 0.6236,
+              "confusion_matrix": [
+                [
+                  290906,
+                  37702
+                ],
+                [
+                  340,
+                  116486
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1147,
+              "dr": 0.9971,
+              "precision": 0.7555,
+              "recall": 0.9971,
+              "f1": 0.8596,
+              "roc_auc": 0.9551,
+              "pr_auc": 0.7478,
+              "confusion_matrix": [
+                [
+                  290905,
+                  37703
+                ],
+                [
+                  340,
+                  116486
+                ]
+              ],
+              "any_flag_fpr": 0.1147,
+              "any_flag_dr": 0.9971
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9494,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9996,
+                "xgb_dr": 0.9706,
+                "hybrid_dr": 0.9996,
+                "any_flag_dr": 0.9996,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.885,
+                "xgb_dr": 0.0082,
+                "hybrid_dr": 0.885,
+                "any_flag_dr": 0.885,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0502,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0502,
+              "any_flag_dr": 0.0502,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0502
+        },
+        "one_day_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.544587,
+            "score_median_calib": -0.446704,
+            "score_floor_calib": -0.642469,
+            "calib_rows": 56750,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1177,
+              "dr": 0.9972,
+              "precision": 0.7508,
+              "recall": 0.9972,
+              "f1": 0.8566,
+              "roc_auc": 0.9209,
+              "pr_auc": 0.6236,
+              "confusion_matrix": [
+                [
+                  289935,
+                  38673
+                ],
+                [
+                  326,
+                  116500
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1177,
+              "dr": 0.9972,
+              "precision": 0.7508,
+              "recall": 0.9972,
+              "f1": 0.8566,
+              "roc_auc": 0.9482,
+              "pr_auc": 0.7219,
+              "confusion_matrix": [
+                [
+                  289934,
+                  38674
+                ],
+                [
+                  326,
+                  116500
+                ]
+              ],
+              "any_flag_fpr": 0.1177,
+              "any_flag_dr": 0.9972
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9494,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9997,
+                "xgb_dr": 0.9706,
+                "hybrid_dr": 0.9997,
+                "any_flag_dr": 0.9997,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.885,
+                "xgb_dr": 0.0082,
+                "hybrid_dr": 0.885,
+                "any_flag_dr": 0.885,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0585,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0585,
+              "any_flag_dr": 0.0585,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0585
+        },
+        "one_day_wed": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.561389,
+            "score_median_calib": -0.445148,
+            "score_floor_calib": -0.677629,
+            "calib_rows": 55704,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1035,
+              "dr": 0.996,
+              "precision": 0.7739,
+              "recall": 0.996,
+              "f1": 0.871,
+              "roc_auc": 0.9208,
+              "pr_auc": 0.6236,
+              "confusion_matrix": [
+                [
+                  294612,
+                  33996
+                ],
+                [
+                  465,
+                  116361
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1035,
+              "dr": 0.996,
+              "precision": 0.7739,
+              "recall": 0.996,
+              "f1": 0.871,
+              "roc_auc": 0.9938,
+              "pr_auc": 0.9716,
+              "confusion_matrix": [
+                [
+                  294611,
+                  33997
+                ],
+                [
+                  465,
+                  116361
+                ]
+              ],
+              "any_flag_fpr": 0.1035,
+              "any_flag_dr": 0.996
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9494,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9985,
+                "xgb_dr": 0.9706,
+                "hybrid_dr": 0.9985,
+                "any_flag_dr": 0.9985,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8839,
+                "xgb_dr": 0.0082,
+                "hybrid_dr": 0.8839,
+                "any_flag_dr": 0.8839,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0245,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0245,
+              "any_flag_dr": 0.0245,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0245
+        },
+        "one_day_mon": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.541408,
+            "score_median_calib": -0.449466,
+            "score_floor_calib": -0.63335,
+            "calib_rows": 80259,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1214,
+              "dr": 0.9973,
+              "precision": 0.7449,
+              "recall": 0.9973,
+              "f1": 0.8528,
+              "roc_auc": 0.9212,
+              "pr_auc": 0.6244,
+              "confusion_matrix": [
+                [
+                  288714,
+                  39894
+                ],
+                [
+                  321,
+                  116505
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1214,
+              "dr": 0.9973,
+              "precision": 0.7449,
+              "recall": 0.9973,
+              "f1": 0.8528,
+              "roc_auc": 0.9361,
+              "pr_auc": 0.6795,
+              "confusion_matrix": [
+                [
+                  288714,
+                  39894
+                ],
+                [
+                  321,
+                  116505
+                ]
+              ],
+              "any_flag_fpr": 0.1214,
+              "any_flag_dr": 0.9973
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9494,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9998,
+                "xgb_dr": 0.9706,
+                "hybrid_dr": 0.9998,
+                "any_flag_dr": 0.9998,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8854,
+                "xgb_dr": 0.0082,
+                "hybrid_dr": 0.8854,
+                "any_flag_dr": 0.8854,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0627,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0627,
+              "any_flag_dr": 0.0627,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0627
+        },
+        "multi_day_mon_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.547083,
+            "score_median_calib": -0.447167,
+            "score_floor_calib": -0.646998,
+            "calib_rows": 259891,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1145,
+              "dr": 0.9971,
+              "precision": 0.7559,
+              "recall": 0.9971,
+              "f1": 0.8599,
+              "roc_auc": 0.9208,
+              "pr_auc": 0.6236,
+              "confusion_matrix": [
+                [
+                  290984,
+                  37624
+                ],
+                [
+                  343,
+                  116483
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1145,
+              "dr": 0.9971,
+              "precision": 0.7559,
+              "recall": 0.9971,
+              "f1": 0.8599,
+              "roc_auc": 0.9551,
+              "pr_auc": 0.7478,
+              "confusion_matrix": [
+                [
+                  290983,
+                  37625
+                ],
+                [
+                  343,
+                  116483
+                ]
+              ],
+              "any_flag_fpr": 0.1145,
+              "any_flag_dr": 0.9971
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9494,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9996,
+                "xgb_dr": 0.9706,
+                "hybrid_dr": 0.9996,
+                "any_flag_dr": 0.9996,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.885,
+                "xgb_dr": 0.0082,
+                "hybrid_dr": 0.885,
+                "any_flag_dr": 0.885,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0496,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0496,
+              "any_flag_dr": 0.0496,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0496
+        },
+        "worst_day_mon_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.561389,
+            "score_median_calib": -0.447167,
+            "score_floor_calib": -0.675611,
+            "calib_rows": 259891,
+            "calib_combined_alert_fpr": 0.0282,
+            "calib_any_flag_fpr": 0.0282,
+            "worst_day": "2017-07-05",
+            "per_day_if_raw_thresholds": {
+              "2017-07-03": -0.541408,
+              "2017-07-04": -0.547166,
+              "2017-07-05": -0.561389,
+              "2017-07-06": -0.544587
+            }
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1035,
+              "dr": 0.996,
+              "precision": 0.7739,
+              "recall": 0.996,
+              "f1": 0.871,
+              "roc_auc": 0.9208,
+              "pr_auc": 0.6236,
+              "confusion_matrix": [
+                [
+                  294612,
+                  33996
+                ],
+                [
+                  465,
+                  116361
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1035,
+              "dr": 0.996,
+              "precision": 0.7739,
+              "recall": 0.996,
+              "f1": 0.871,
+              "roc_auc": 0.9923,
+              "pr_auc": 0.9584,
+              "confusion_matrix": [
+                [
+                  294611,
+                  33997
+                ],
+                [
+                  465,
+                  116361
+                ]
+              ],
+              "any_flag_fpr": 0.1035,
+              "any_flag_dr": 0.996
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9494,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9985,
+                "xgb_dr": 0.9706,
+                "hybrid_dr": 0.9985,
+                "any_flag_dr": 0.9985,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8839,
+                "xgb_dr": 0.0082,
+                "hybrid_dr": 0.8839,
+                "any_flag_dr": 0.8839,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0245,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0245,
+              "any_flag_dr": 0.0245,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0245
+        }
+      },
+      "loto": {
+        "DDoS": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 114251,
+          "tune_ben_fpr_if": 0.0329,
+          "tune_ben_fpr_hybrid": 0.0329,
+          "tune_ben_any_flag_fpr": 0.0329,
+          "held_out_tool": {
+            "support": 114251,
+            "if_dr": 0.9911,
+            "xgb_dr": 0.9707,
+            "hybrid_dr": 0.9912,
+            "hybrid_any_flag_dr": 0.9912,
+            "hybrid_detected": 113242,
+            "if_roc_auc": 0.9897,
+            "hybrid_roc_auc": 0.9991,
+            "top_label": "DOS"
+          }
+        },
+        "DoS Hulk": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 134350,
+          "tune_ben_fpr_if": 0.0329,
+          "tune_ben_fpr_hybrid": 0.0329,
+          "tune_ben_any_flag_fpr": 0.0329,
+          "held_out_tool": {
+            "support": 134350,
+            "if_dr": 0.999,
+            "xgb_dr": 0.9936,
+            "hybrid_dr": 0.999,
+            "hybrid_any_flag_dr": 0.999,
+            "hybrid_detected": 134216,
+            "if_roc_auc": 0.9967,
+            "hybrid_roc_auc": 0.9998,
+            "top_label": "DOS"
+          }
+        },
+        "DoS GoldenEye": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 8239,
+          "tune_ben_fpr_if": 0.0329,
+          "tune_ben_fpr_hybrid": 0.0329,
+          "tune_ben_any_flag_fpr": 0.0329,
+          "held_out_tool": {
+            "support": 8239,
+            "if_dr": 0.4651,
+            "xgb_dr": 0.7372,
+            "hybrid_dr": 0.8728,
+            "hybrid_any_flag_dr": 0.8769,
+            "hybrid_detected": 7191,
+            "if_roc_auc": 0.9633,
+            "hybrid_roc_auc": 0.9873,
+            "top_label": "DOS"
+          }
+        },
+        "DoS slowloris": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 4895,
+          "tune_ben_fpr_if": 0.0329,
+          "tune_ben_fpr_hybrid": 0.0329,
+          "tune_ben_any_flag_fpr": 0.0329,
+          "held_out_tool": {
+            "support": 4895,
+            "if_dr": 0.6296,
+            "xgb_dr": 0.3154,
+            "hybrid_dr": 0.7064,
+            "hybrid_any_flag_dr": 0.7066,
+            "hybrid_detected": 3458,
+            "if_roc_auc": 0.9656,
+            "hybrid_roc_auc": 0.9733,
+            "top_label": "NONE"
+          }
+        },
+        "DoS Slowhttptest": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 4095,
+          "tune_ben_fpr_if": 0.0329,
+          "tune_ben_fpr_hybrid": 0.0329,
+          "tune_ben_any_flag_fpr": 0.0329,
+          "held_out_tool": {
+            "support": 4095,
+            "if_dr": 0.8081,
+            "xgb_dr": 0.2066,
+            "hybrid_dr": 0.8088,
+            "hybrid_any_flag_dr": 0.8117,
+            "hybrid_detected": 3312,
+            "if_roc_auc": 0.9731,
+            "hybrid_roc_auc": 0.9743,
+            "top_label": "DOS"
+          }
+        },
+        "FTP-Patator": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 4043,
+          "tune_ben_fpr_if": 0.0329,
+          "tune_ben_fpr_hybrid": 0.0329,
+          "tune_ben_any_flag_fpr": 0.0329,
+          "held_out_tool": {
+            "support": 4043,
+            "if_dr": 0.0074,
+            "xgb_dr": 0.0,
+            "hybrid_dr": 0.0074,
+            "hybrid_any_flag_dr": 0.0074,
+            "hybrid_detected": 30,
+            "if_roc_auc": 0.9077,
+            "hybrid_roc_auc": 0.9077,
+            "top_label": "NONE"
+          }
+        },
+        "SSH-Patator": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 2958,
+          "tune_ben_fpr_if": 0.0329,
+          "tune_ben_fpr_hybrid": 0.0329,
+          "tune_ben_any_flag_fpr": 0.0329,
+          "held_out_tool": {
+            "support": 2958,
+            "if_dr": 0.0105,
+            "xgb_dr": 0.0,
+            "hybrid_dr": 0.0105,
+            "hybrid_any_flag_dr": 0.0172,
+            "hybrid_detected": 31,
+            "if_roc_auc": 0.9103,
+            "hybrid_roc_auc": 0.9103,
+            "top_label": "NONE"
+          }
+        },
+        "Web Attack - Brute Force": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 1246,
+          "tune_ben_fpr_if": 0.0329,
+          "tune_ben_fpr_hybrid": 0.0329,
+          "tune_ben_any_flag_fpr": 0.0329,
+          "held_out_tool": {
+            "support": 1246,
+            "if_dr": 0.057,
+            "xgb_dr": 0.0,
+            "hybrid_dr": 0.057,
+            "hybrid_any_flag_dr": 0.057,
+            "hybrid_detected": 71,
+            "if_roc_auc": 0.9398,
+            "hybrid_roc_auc": 0.9398,
+            "top_label": "NONE"
+          }
+        },
+        "PortScan": {
+          "macro_class": "PORT_SCAN",
+          "support_excl_fresh_final": 2575,
+          "tune_ben_fpr_if": 0.0329,
+          "tune_ben_fpr_hybrid": 0.0329,
+          "tune_ben_any_flag_fpr": 0.0329,
+          "held_out_tool": {
+            "support": 2575,
+            "if_dr": 0.8334,
+            "xgb_dr": 0.0,
+            "hybrid_dr": 0.8334,
+            "hybrid_any_flag_dr": 0.8353,
+            "hybrid_detected": 2146,
+            "if_roc_auc": 0.9767,
+            "hybrid_roc_auc": 0.9767,
+            "top_label": "NONE"
+          }
+        }
+      }
+    },
+    "t5m_spread": {
+      "features": [
+        "data_length",
+        "protocol_encoded",
+        "packet_rate",
+        "avg_packet_size",
+        "destination_diversity",
+        "session_duration",
+        "total_packets",
+        "port_spread_count",
+        "bidirectional_byte_ratio",
+        "src_prev5m_unique_dst_ips",
+        "src_prev5m_unique_dst_ports"
+      ],
+      "feature_count": 11,
+      "morning_to_afternoon": {
+        "one_period_late_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.550659,
+            "score_median_calib": -0.444244,
+            "score_floor_calib": -0.657075,
+            "calib_rows": 20171,
+            "calib_if_only_fpr": 0.0448,
+            "calib_xgb_override_fpr": 0.0001,
+            "calib_combined_alert_fpr": 0.0449,
+            "calib_any_flag_fpr": 0.0449
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0739,
+              "dr": 0.9839,
+              "precision": 0.6503,
+              "recall": 0.9839,
+              "f1": 0.783,
+              "roc_auc": 0.9444,
+              "pr_auc": 0.5016,
+              "confusion_matrix": [
+                [
+                  793787,
+                  63374
+                ],
+                [
+                  1934,
+                  117855
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0741,
+              "dr": 0.9856,
+              "precision": 0.6503,
+              "recall": 0.9856,
+              "f1": 0.7836,
+              "roc_auc": 0.965,
+              "pr_auc": 0.6403,
+              "confusion_matrix": [
+                [
+                  793681,
+                  63480
+                ],
+                [
+                  1724,
+                  118065
+                ]
+              ],
+              "any_flag_fpr": 0.0742,
+              "any_flag_dr": 0.9883
+            },
+            "xgb_only_fpr": 0.0001,
+            "xgb_only_dr": 0.6708,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9876,
+                "xgb_dr": 0.7021,
+                "hybrid_dr": 0.9892,
+                "any_flag_dr": 0.9915,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.6,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8909,
+                "xgb_dr": 0.0318,
+                "hybrid_dr": 0.8913,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.9216,
+                "xgb_dr": 0.0172,
+                "hybrid_dr": 0.9314,
+                "any_flag_dr": 0.9486,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8235,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8235,
+              "any_flag_dr": 0.8235,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8667
+        },
+        "one_day_mon_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.546604,
+            "score_median_calib": -0.441177,
+            "score_floor_calib": -0.652031,
+            "calib_rows": 49582,
+            "calib_if_only_fpr": 0.0449,
+            "calib_xgb_override_fpr": 0.0001,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0451
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0768,
+              "dr": 0.9882,
+              "precision": 0.6426,
+              "recall": 0.9882,
+              "f1": 0.7788,
+              "roc_auc": 0.9444,
+              "pr_auc": 0.5016,
+              "confusion_matrix": [
+                [
+                  791337,
+                  65824
+                ],
+                [
+                  1414,
+                  118375
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0769,
+              "dr": 0.9889,
+              "precision": 0.6424,
+              "recall": 0.9889,
+              "f1": 0.7789,
+              "roc_auc": 0.96,
+              "pr_auc": 0.5997,
+              "confusion_matrix": [
+                [
+                  791232,
+                  65929
+                ],
+                [
+                  1333,
+                  118456
+                ]
+              ],
+              "any_flag_fpr": 0.077,
+              "any_flag_dr": 0.99
+            },
+            "xgb_only_fpr": 0.0001,
+            "xgb_only_dr": 0.6708,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9921,
+                "xgb_dr": 0.7021,
+                "hybrid_dr": 0.9925,
+                "any_flag_dr": 0.9933,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.6,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.892,
+                "xgb_dr": 0.0318,
+                "hybrid_dr": 0.892,
+                "any_flag_dr": 0.8924,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.9236,
+                "xgb_dr": 0.0172,
+                "hybrid_dr": 0.9334,
+                "any_flag_dr": 0.9506,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8235,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8235,
+              "any_flag_dr": 0.8235,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8667
+        },
+        "multi_day_all_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.543048,
+            "score_median_calib": -0.431422,
+            "score_floor_calib": -0.654674,
+            "calib_rows": 173765,
+            "calib_if_only_fpr": 0.0449,
+            "calib_xgb_override_fpr": 0.0001,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0452
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0798,
+              "dr": 0.9891,
+              "precision": 0.634,
+              "recall": 0.9891,
+              "f1": 0.7727,
+              "roc_auc": 0.9444,
+              "pr_auc": 0.5016,
+              "confusion_matrix": [
+                [
+                  788772,
+                  68389
+                ],
+                [
+                  1309,
+                  118480
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0799,
+              "dr": 0.9896,
+              "precision": 0.6338,
+              "recall": 0.9896,
+              "f1": 0.7727,
+              "roc_auc": 0.9618,
+              "pr_auc": 0.6131,
+              "confusion_matrix": [
+                [
+                  788669,
+                  68492
+                ],
+                [
+                  1241,
+                  118548
+                ]
+              ],
+              "any_flag_fpr": 0.08,
+              "any_flag_dr": 0.9908
+            },
+            "xgb_only_fpr": 0.0001,
+            "xgb_only_dr": 0.6708,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9929,
+                "xgb_dr": 0.7021,
+                "hybrid_dr": 0.9932,
+                "any_flag_dr": 0.994,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.6,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.894,
+                "xgb_dr": 0.0318,
+                "hybrid_dr": 0.894,
+                "any_flag_dr": 0.8944,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.9249,
+                "xgb_dr": 0.0172,
+                "hybrid_dr": 0.9348,
+                "any_flag_dr": 0.952,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8529,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8529,
+              "any_flag_dr": 0.8529,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8889
+        },
+        "worst_day_all_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.550003,
+            "score_median_calib": -0.431422,
+            "score_floor_calib": -0.668584,
+            "calib_rows": 173765,
+            "calib_combined_alert_fpr": 0.0379,
+            "calib_any_flag_fpr": 0.0381,
+            "worst_day": "2017-07-04",
+            "per_day_if_raw_thresholds": {
+              "2017-07-03": -0.546604,
+              "2017-07-04": -0.550003,
+              "2017-07-05": -0.542662,
+              "2017-07-06": -0.53605,
+              "2017-07-07": -0.533638
+            }
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0743,
+              "dr": 0.9843,
+              "precision": 0.6492,
+              "recall": 0.9843,
+              "f1": 0.7823,
+              "roc_auc": 0.9444,
+              "pr_auc": 0.5016,
+              "confusion_matrix": [
+                [
+                  793439,
+                  63722
+                ],
+                [
+                  1886,
+                  117903
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0745,
+              "dr": 0.986,
+              "precision": 0.6492,
+              "recall": 0.986,
+              "f1": 0.7829,
+              "roc_auc": 0.9693,
+              "pr_auc": 0.6848,
+              "confusion_matrix": [
+                [
+                  793333,
+                  63828
+                ],
+                [
+                  1676,
+                  118113
+                ]
+              ],
+              "any_flag_fpr": 0.0746,
+              "any_flag_dr": 0.9887
+            },
+            "xgb_only_fpr": 0.0001,
+            "xgb_only_dr": 0.6708,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.988,
+                "xgb_dr": 0.7021,
+                "hybrid_dr": 0.9895,
+                "any_flag_dr": 0.9919,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.6,
+                "xgb_dr": 0.6,
+                "hybrid_dr": 0.6,
+                "any_flag_dr": 0.6,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8909,
+                "xgb_dr": 0.0318,
+                "hybrid_dr": 0.8913,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.9226,
+                "xgb_dr": 0.0172,
+                "hybrid_dr": 0.9324,
+                "any_flag_dr": 0.9496,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8235,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8235,
+              "any_flag_dr": 0.8235,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8667
+        }
+      },
+      "mon_thu_to_friday": {
+        "one_period_thu_pm": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.538478,
+            "score_median_calib": -0.432408,
+            "score_floor_calib": -0.644547,
+            "calib_rows": 30681,
+            "calib_if_only_fpr": 0.0449,
+            "calib_xgb_override_fpr": 0.0001,
+            "calib_combined_alert_fpr": 0.0449,
+            "calib_any_flag_fpr": 0.0451
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1218,
+              "dr": 0.9888,
+              "precision": 0.7427,
+              "recall": 0.9888,
+              "f1": 0.8483,
+              "roc_auc": 0.907,
+              "pr_auc": 0.5905,
+              "confusion_matrix": [
+                [
+                  288592,
+                  40016
+                ],
+                [
+                  1312,
+                  115514
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1218,
+              "dr": 0.99,
+              "precision": 0.7429,
+              "recall": 0.99,
+              "f1": 0.8489,
+              "roc_auc": 0.9348,
+              "pr_auc": 0.6952,
+              "confusion_matrix": [
+                [
+                  288591,
+                  40017
+                ],
+                [
+                  1171,
+                  115655
+                ]
+              ],
+              "any_flag_fpr": 0.122,
+              "any_flag_dr": 0.9914
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6608,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9909,
+                "xgb_dr": 0.6732,
+                "hybrid_dr": 0.9921,
+                "any_flag_dr": 0.9936,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8944,
+                "xgb_dr": 0.1118,
+                "hybrid_dr": 0.8944,
+                "any_flag_dr": 0.8948,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0597,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0597,
+              "any_flag_dr": 0.0597,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0597
+        },
+        "one_day_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.539031,
+            "score_median_calib": -0.430845,
+            "score_floor_calib": -0.647217,
+            "calib_rows": 56750,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0451
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1212,
+              "dr": 0.9883,
+              "precision": 0.7436,
+              "recall": 0.9883,
+              "f1": 0.8486,
+              "roc_auc": 0.907,
+              "pr_auc": 0.5905,
+              "confusion_matrix": [
+                [
+                  288796,
+                  39812
+                ],
+                [
+                  1371,
+                  115455
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1212,
+              "dr": 0.9895,
+              "precision": 0.7438,
+              "recall": 0.9895,
+              "f1": 0.8492,
+              "roc_auc": 0.935,
+              "pr_auc": 0.6959,
+              "confusion_matrix": [
+                [
+                  288795,
+                  39813
+                ],
+                [
+                  1230,
+                  115596
+                ]
+              ],
+              "any_flag_fpr": 0.1214,
+              "any_flag_dr": 0.9913
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6608,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9904,
+                "xgb_dr": 0.6732,
+                "hybrid_dr": 0.9916,
+                "any_flag_dr": 0.9935,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.894,
+                "xgb_dr": 0.1118,
+                "hybrid_dr": 0.894,
+                "any_flag_dr": 0.8944,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.055,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.055,
+              "any_flag_dr": 0.055,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.055
+        },
+        "one_day_wed": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.560181,
+            "score_median_calib": -0.432036,
+            "score_floor_calib": -0.688325,
+            "calib_rows": 55704,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0001,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1054,
+              "dr": 0.9731,
+              "precision": 0.7664,
+              "recall": 0.9731,
+              "f1": 0.8575,
+              "roc_auc": 0.907,
+              "pr_auc": 0.5905,
+              "confusion_matrix": [
+                [
+                  293961,
+                  34647
+                ],
+                [
+                  3147,
+                  113679
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1054,
+              "dr": 0.9743,
+              "precision": 0.7666,
+              "recall": 0.9743,
+              "f1": 0.8581,
+              "roc_auc": 0.9523,
+              "pr_auc": 0.7862,
+              "confusion_matrix": [
+                [
+                  293960,
+                  34648
+                ],
+                [
+                  2999,
+                  113827
+                ]
+              ],
+              "any_flag_fpr": 0.1057,
+              "any_flag_dr": 0.9763
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6608,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.975,
+                "xgb_dr": 0.6732,
+                "hybrid_dr": 0.9762,
+                "any_flag_dr": 0.9783,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8878,
+                "xgb_dr": 0.1118,
+                "hybrid_dr": 0.8901,
+                "any_flag_dr": 0.8905,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0245,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0245,
+              "any_flag_dr": 0.0245,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0245
+        },
+        "one_day_mon": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.544549,
+            "score_median_calib": -0.435275,
+            "score_floor_calib": -0.653824,
+            "calib_rows": 80259,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0453
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.116,
+              "dr": 0.9847,
+              "precision": 0.7511,
+              "recall": 0.9847,
+              "f1": 0.8522,
+              "roc_auc": 0.907,
+              "pr_auc": 0.5905,
+              "confusion_matrix": [
+                [
+                  290487,
+                  38121
+                ],
+                [
+                  1789,
+                  115037
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.116,
+              "dr": 0.9859,
+              "precision": 0.7513,
+              "recall": 0.9859,
+              "f1": 0.8528,
+              "roc_auc": 0.9356,
+              "pr_auc": 0.6982,
+              "confusion_matrix": [
+                [
+                  290486,
+                  38122
+                ],
+                [
+                  1648,
+                  115178
+                ]
+              ],
+              "any_flag_fpr": 0.1162,
+              "any_flag_dr": 0.9879
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6608,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9868,
+                "xgb_dr": 0.6732,
+                "hybrid_dr": 0.988,
+                "any_flag_dr": 0.99,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8913,
+                "xgb_dr": 0.1118,
+                "hybrid_dr": 0.8913,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0346,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0346,
+              "any_flag_dr": 0.0346,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0346
+        },
+        "multi_day_mon_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.545153,
+            "score_median_calib": -0.432182,
+            "score_floor_calib": -0.658124,
+            "calib_rows": 259891,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.0452
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1155,
+              "dr": 0.9844,
+              "precision": 0.7519,
+              "recall": 0.9844,
+              "f1": 0.8526,
+              "roc_auc": 0.907,
+              "pr_auc": 0.5905,
+              "confusion_matrix": [
+                [
+                  290658,
+                  37950
+                ],
+                [
+                  1822,
+                  115004
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1155,
+              "dr": 0.9856,
+              "precision": 0.7521,
+              "recall": 0.9856,
+              "f1": 0.8532,
+              "roc_auc": 0.9368,
+              "pr_auc": 0.7033,
+              "confusion_matrix": [
+                [
+                  290657,
+                  37951
+                ],
+                [
+                  1680,
+                  115146
+                ]
+              ],
+              "any_flag_fpr": 0.1157,
+              "any_flag_dr": 0.9876
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6608,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9865,
+                "xgb_dr": 0.6732,
+                "hybrid_dr": 0.9877,
+                "any_flag_dr": 0.9898,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8909,
+                "xgb_dr": 0.1118,
+                "hybrid_dr": 0.8913,
+                "any_flag_dr": 0.8917,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0341,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0341,
+              "any_flag_dr": 0.0341,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0341
+        },
+        "worst_day_mon_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.560181,
+            "score_median_calib": -0.432182,
+            "score_floor_calib": -0.68818,
+            "calib_rows": 259891,
+            "calib_combined_alert_fpr": 0.0295,
+            "calib_any_flag_fpr": 0.0297,
+            "worst_day": "2017-07-05",
+            "per_day_if_raw_thresholds": {
+              "2017-07-03": -0.544549,
+              "2017-07-04": -0.540934,
+              "2017-07-05": -0.560181,
+              "2017-07-06": -0.539031
+            }
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1054,
+              "dr": 0.9731,
+              "precision": 0.7664,
+              "recall": 0.9731,
+              "f1": 0.8575,
+              "roc_auc": 0.907,
+              "pr_auc": 0.5905,
+              "confusion_matrix": [
+                [
+                  293962,
+                  34646
+                ],
+                [
+                  3147,
+                  113679
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1054,
+              "dr": 0.9743,
+              "precision": 0.7666,
+              "recall": 0.9743,
+              "f1": 0.8581,
+              "roc_auc": 0.9523,
+              "pr_auc": 0.786,
+              "confusion_matrix": [
+                [
+                  293961,
+                  34647
+                ],
+                [
+                  2999,
+                  113827
+                ]
+              ],
+              "any_flag_fpr": 0.1056,
+              "any_flag_dr": 0.9763
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.6608,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.975,
+                "xgb_dr": 0.6732,
+                "hybrid_dr": 0.9762,
+                "any_flag_dr": 0.9783,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8878,
+                "xgb_dr": 0.1118,
+                "hybrid_dr": 0.8901,
+                "any_flag_dr": 0.8905,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0245,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0245,
+              "any_flag_dr": 0.0245,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0245
+        }
+      },
+      "loto": {
+        "DDoS": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 114251,
+          "tune_ben_fpr_if": 0.0298,
+          "tune_ben_fpr_hybrid": 0.0299,
+          "tune_ben_any_flag_fpr": 0.03,
+          "held_out_tool": {
+            "support": 114251,
+            "if_dr": 0.4032,
+            "xgb_dr": 0.7007,
+            "hybrid_dr": 0.8152,
+            "hybrid_any_flag_dr": 0.8709,
+            "hybrid_detected": 93138,
+            "if_roc_auc": 0.9673,
+            "hybrid_roc_auc": 0.9896,
+            "top_label": "DOS"
+          }
+        },
+        "DoS Hulk": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 134350,
+          "tune_ben_fpr_if": 0.0298,
+          "tune_ben_fpr_hybrid": 0.0299,
+          "tune_ben_any_flag_fpr": 0.0299,
+          "held_out_tool": {
+            "support": 134350,
+            "if_dr": 0.6546,
+            "xgb_dr": 0.9435,
+            "hybrid_dr": 0.9464,
+            "hybrid_any_flag_dr": 0.9479,
+            "hybrid_detected": 127147,
+            "if_roc_auc": 0.9699,
+            "hybrid_roc_auc": 0.995,
+            "top_label": "DOS"
+          }
+        },
+        "DoS GoldenEye": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 8239,
+          "tune_ben_fpr_if": 0.0298,
+          "tune_ben_fpr_hybrid": 0.0299,
+          "tune_ben_any_flag_fpr": 0.03,
+          "held_out_tool": {
+            "support": 8239,
+            "if_dr": 0.3543,
+            "xgb_dr": 0.7717,
+            "hybrid_dr": 0.8751,
+            "hybrid_any_flag_dr": 0.9099,
+            "hybrid_detected": 7210,
+            "if_roc_auc": 0.9654,
+            "hybrid_roc_auc": 0.9907,
+            "top_label": "DOS"
+          }
+        },
+        "DoS slowloris": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 4895,
+          "tune_ben_fpr_if": 0.0298,
+          "tune_ben_fpr_hybrid": 0.0299,
+          "tune_ben_any_flag_fpr": 0.03,
+          "held_out_tool": {
+            "support": 4895,
+            "if_dr": 0.6413,
+            "xgb_dr": 0.4229,
+            "hybrid_dr": 0.6942,
+            "hybrid_any_flag_dr": 0.7685,
+            "hybrid_detected": 3398,
+            "if_roc_auc": 0.9737,
+            "hybrid_roc_auc": 0.9795,
+            "top_label": "DOS"
+          }
+        },
+        "DoS Slowhttptest": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 4095,
+          "tune_ben_fpr_if": 0.0298,
+          "tune_ben_fpr_hybrid": 0.0299,
+          "tune_ben_any_flag_fpr": 0.03,
+          "held_out_tool": {
+            "support": 4095,
+            "if_dr": 0.9236,
+            "xgb_dr": 0.935,
+            "hybrid_dr": 0.9763,
+            "hybrid_any_flag_dr": 0.9941,
+            "hybrid_detected": 3998,
+            "if_roc_auc": 0.9855,
+            "hybrid_roc_auc": 0.9981,
+            "top_label": "DOS"
+          }
+        },
+        "FTP-Patator": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 4043,
+          "tune_ben_fpr_if": 0.0298,
+          "tune_ben_fpr_hybrid": 0.0298,
+          "tune_ben_any_flag_fpr": 0.0299,
+          "held_out_tool": {
+            "support": 4043,
+            "if_dr": 0.0002,
+            "xgb_dr": 0.5679,
+            "hybrid_dr": 0.5681,
+            "hybrid_any_flag_dr": 0.9359,
+            "hybrid_detected": 2297,
+            "if_roc_auc": 0.9561,
+            "hybrid_roc_auc": 0.978,
+            "top_label": "BRUTE_FORCE"
+          }
+        },
+        "SSH-Patator": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 2958,
+          "tune_ben_fpr_if": 0.0298,
+          "tune_ben_fpr_hybrid": 0.0299,
+          "tune_ben_any_flag_fpr": 0.03,
+          "held_out_tool": {
+            "support": 2958,
+            "if_dr": 0.0199,
+            "xgb_dr": 0.0105,
+            "hybrid_dr": 0.0304,
+            "hybrid_any_flag_dr": 0.0838,
+            "hybrid_detected": 90,
+            "if_roc_auc": 0.9556,
+            "hybrid_roc_auc": 0.9562,
+            "top_label": "NONE"
+          }
+        },
+        "Web Attack - Brute Force": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 1246,
+          "tune_ben_fpr_if": 0.0298,
+          "tune_ben_fpr_hybrid": 0.0299,
+          "tune_ben_any_flag_fpr": 0.03,
+          "held_out_tool": {
+            "support": 1246,
+            "if_dr": 0.0522,
+            "xgb_dr": 0.8475,
+            "hybrid_dr": 0.8997,
+            "hybrid_any_flag_dr": 0.9157,
+            "hybrid_detected": 1121,
+            "if_roc_auc": 0.9618,
+            "hybrid_roc_auc": 0.9914,
+            "top_label": "DOS"
+          }
+        },
+        "PortScan": {
+          "macro_class": "PORT_SCAN",
+          "support_excl_fresh_final": 2575,
+          "tune_ben_fpr_if": 0.0298,
+          "tune_ben_fpr_hybrid": 0.0299,
+          "tune_ben_any_flag_fpr": 0.03,
+          "held_out_tool": {
+            "support": 2575,
+            "if_dr": 0.8373,
+            "xgb_dr": 0.0307,
+            "hybrid_dr": 0.8431,
+            "hybrid_any_flag_dr": 0.845,
+            "hybrid_detected": 2171,
+            "if_roc_auc": 0.9714,
+            "hybrid_roc_auc": 0.9717,
+            "top_label": "NONE"
+          }
+        }
+      }
+    },
+    "src_dstport": {
+      "features": [
+        "data_length",
+        "protocol_encoded",
+        "packet_rate",
+        "avg_packet_size",
+        "destination_diversity",
+        "session_duration",
+        "total_packets",
+        "port_spread_count",
+        "bidirectional_byte_ratio",
+        "src_dstport_prev1m_count",
+        "src_dstport_prev5m_count"
+      ],
+      "feature_count": 11,
+      "morning_to_afternoon": {
+        "one_period_late_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.555845,
+            "score_median_calib": -0.46447,
+            "score_floor_calib": -0.64722,
+            "calib_rows": 20171,
+            "calib_if_only_fpr": 0.0448,
+            "calib_xgb_override_fpr": 0.0001,
+            "calib_combined_alert_fpr": 0.0449,
+            "calib_any_flag_fpr": 0.0451
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0714,
+              "dr": 0.9773,
+              "precision": 0.6568,
+              "recall": 0.9773,
+              "f1": 0.7856,
+              "roc_auc": 0.9697,
+              "pr_auc": 0.6454,
+              "confusion_matrix": [
+                [
+                  795995,
+                  61166
+                ],
+                [
+                  2720,
+                  117069
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0715,
+              "dr": 0.9788,
+              "precision": 0.6567,
+              "recall": 0.9788,
+              "f1": 0.786,
+              "roc_auc": 0.9799,
+              "pr_auc": 0.7576,
+              "confusion_matrix": [
+                [
+                  795875,
+                  61286
+                ],
+                [
+                  2541,
+                  117248
+                ]
+              ],
+              "any_flag_fpr": 0.0715,
+              "any_flag_dr": 0.991
+            },
+            "xgb_only_fpr": 0.0001,
+            "xgb_only_dr": 0.925,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9989,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.9989,
+                "any_flag_dr": 0.9989,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.0,
+                "xgb_dr": 0.0,
+                "hybrid_dr": 0.0,
+                "any_flag_dr": 0.0,
+                "top_label": "NONE"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8854,
+                "xgb_dr": 0.0004,
+                "hybrid_dr": 0.8858,
+                "any_flag_dr": 0.8858,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.2258,
+                "xgb_dr": 0.1153,
+                "hybrid_dr": 0.286,
+                "any_flag_dr": 0.7803,
+                "top_label": "BRUTE_FORCE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8529,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8529,
+              "any_flag_dr": 0.8529,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8889
+        },
+        "one_day_mon_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.544058,
+            "score_median_calib": -0.461833,
+            "score_floor_calib": -0.626283,
+            "calib_rows": 49582,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0836,
+              "dr": 0.997,
+              "precision": 0.625,
+              "recall": 0.997,
+              "f1": 0.7683,
+              "roc_auc": 0.9709,
+              "pr_auc": 0.665,
+              "confusion_matrix": [
+                [
+                  785496,
+                  71665
+                ],
+                [
+                  356,
+                  119433
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0836,
+              "dr": 0.9971,
+              "precision": 0.625,
+              "recall": 0.9971,
+              "f1": 0.7684,
+              "roc_auc": 0.9776,
+              "pr_auc": 0.719,
+              "confusion_matrix": [
+                [
+                  785490,
+                  71671
+                ],
+                [
+                  345,
+                  119444
+                ]
+              ],
+              "any_flag_fpr": 0.0836,
+              "any_flag_dr": 0.9972
+            },
+            "xgb_only_fpr": 0.0001,
+            "xgb_only_dr": 0.925,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9997,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.9997,
+                "any_flag_dr": 0.9997,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.2,
+                "xgb_dr": 0.0,
+                "hybrid_dr": 0.2,
+                "any_flag_dr": 0.2,
+                "top_label": "NONE"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8893,
+                "xgb_dr": 0.0004,
+                "hybrid_dr": 0.8897,
+                "any_flag_dr": 0.8897,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.9872,
+                "xgb_dr": 0.1153,
+                "hybrid_dr": 0.9905,
+                "any_flag_dr": 0.9943,
+                "top_label": "BRUTE_FORCE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8824,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8824,
+              "any_flag_dr": 0.8824,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.9111
+        },
+        "multi_day_all_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.544188,
+            "score_median_calib": -0.450786,
+            "score_floor_calib": -0.63759,
+            "calib_rows": 173765,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.0834,
+              "dr": 0.997,
+              "precision": 0.6254,
+              "recall": 0.997,
+              "f1": 0.7687,
+              "roc_auc": 0.9697,
+              "pr_auc": 0.6454,
+              "confusion_matrix": [
+                [
+                  785632,
+                  71529
+                ],
+                [
+                  356,
+                  119433
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0835,
+              "dr": 0.9971,
+              "precision": 0.6254,
+              "recall": 0.9971,
+              "f1": 0.7687,
+              "roc_auc": 0.9774,
+              "pr_auc": 0.7343,
+              "confusion_matrix": [
+                [
+                  785626,
+                  71535
+                ],
+                [
+                  345,
+                  119444
+                ]
+              ],
+              "any_flag_fpr": 0.0835,
+              "any_flag_dr": 0.9972
+            },
+            "xgb_only_fpr": 0.0001,
+            "xgb_only_dr": 0.925,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9997,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.9997,
+                "any_flag_dr": 0.9997,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.2,
+                "xgb_dr": 0.0,
+                "hybrid_dr": 0.2,
+                "any_flag_dr": 0.2,
+                "top_label": "NONE"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8893,
+                "xgb_dr": 0.0004,
+                "hybrid_dr": 0.8897,
+                "any_flag_dr": 0.8897,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.9872,
+                "xgb_dr": 0.1153,
+                "hybrid_dr": 0.9905,
+                "any_flag_dr": 0.9943,
+                "top_label": "BRUTE_FORCE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8824,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8824,
+              "any_flag_dr": 0.8824,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.9111
+        },
+        "worst_day_all_morn": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.554024,
+            "score_median_calib": -0.450786,
+            "score_floor_calib": -0.657262,
+            "calib_rows": 173765,
+            "calib_combined_alert_fpr": 0.034,
+            "calib_any_flag_fpr": 0.0341,
+            "worst_day": "2017-07-05",
+            "per_day_if_raw_thresholds": {
+              "2017-07-03": -0.544058,
+              "2017-07-04": -0.547878,
+              "2017-07-05": -0.554024,
+              "2017-07-06": -0.531143,
+              "2017-07-07": -0.541346
+            }
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.073,
+              "dr": 0.992,
+              "precision": 0.655,
+              "recall": 0.992,
+              "f1": 0.789,
+              "roc_auc": 0.9697,
+              "pr_auc": 0.6454,
+              "confusion_matrix": [
+                [
+                  794579,
+                  62582
+                ],
+                [
+                  961,
+                  118828
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.0732,
+              "dr": 0.9934,
+              "precision": 0.6549,
+              "recall": 0.9934,
+              "f1": 0.7894,
+              "roc_auc": 0.9811,
+              "pr_auc": 0.7703,
+              "confusion_matrix": [
+                [
+                  794459,
+                  62702
+                ],
+                [
+                  795,
+                  118994
+                ]
+              ],
+              "any_flag_fpr": 0.0732,
+              "any_flag_dr": 0.9957
+            },
+            "xgb_only_fpr": 0.0001,
+            "xgb_only_dr": 0.925,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9991,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.9991,
+                "any_flag_dr": 0.9991,
+                "top_label": "DOS"
+              },
+              "DoS slowloris": {
+                "support": 5,
+                "if_dr": 0.0,
+                "xgb_dr": 0.0,
+                "hybrid_dr": 0.0,
+                "any_flag_dr": 0.0,
+                "top_label": "NONE"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8854,
+                "xgb_dr": 0.0004,
+                "hybrid_dr": 0.8858,
+                "any_flag_dr": 0.8858,
+                "top_label": "NONE"
+              },
+              "SSH-Patator": {
+                "support": 2958,
+                "if_dr": 0.811,
+                "xgb_dr": 0.1153,
+                "hybrid_dr": 0.8668,
+                "any_flag_dr": 0.9598,
+                "top_label": "BRUTE_FORCE"
+              }
+            }
+          },
+          "unseen_afternoon": {
+            "Heartbleed": {
+              "support": 11,
+              "if_dr": 1.0,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 1.0,
+              "any_flag_dr": 1.0,
+              "top_label": "NONE"
+            },
+            "Infiltration": {
+              "support": 34,
+              "if_dr": 0.8529,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.8529,
+              "any_flag_dr": 0.8529,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.8889
+        }
+      },
+      "mon_thu_to_friday": {
+        "one_period_thu_pm": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.541324,
+            "score_median_calib": -0.448264,
+            "score_floor_calib": -0.634385,
+            "calib_rows": 30681,
+            "calib_if_only_fpr": 0.0449,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.0449,
+            "calib_any_flag_fpr": 0.0449
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1223,
+              "dr": 0.9969,
+              "precision": 0.7434,
+              "recall": 0.9969,
+              "f1": 0.8517,
+              "roc_auc": 0.9523,
+              "pr_auc": 0.7426,
+              "confusion_matrix": [
+                [
+                  288410,
+                  40198
+                ],
+                [
+                  367,
+                  116459
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1223,
+              "dr": 0.9969,
+              "precision": 0.7434,
+              "recall": 0.9969,
+              "f1": 0.8517,
+              "roc_auc": 0.9539,
+              "pr_auc": 0.7533,
+              "confusion_matrix": [
+                [
+                  288405,
+                  40203
+                ],
+                [
+                  367,
+                  116459
+                ]
+              ],
+              "any_flag_fpr": 0.1223,
+              "any_flag_dr": 0.9969
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9456,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9993,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.9993,
+                "any_flag_dr": 0.9993,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8882,
+                "xgb_dr": 0.0019,
+                "hybrid_dr": 0.8882,
+                "any_flag_dr": 0.8882,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0603,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0603,
+              "any_flag_dr": 0.0603,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0603
+        },
+        "one_day_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.536916,
+            "score_median_calib": -0.445287,
+            "score_floor_calib": -0.628546,
+            "calib_rows": 56750,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1284,
+              "dr": 0.9971,
+              "precision": 0.7341,
+              "recall": 0.9971,
+              "f1": 0.8456,
+              "roc_auc": 0.9596,
+              "pr_auc": 0.8035,
+              "confusion_matrix": [
+                [
+                  286414,
+                  42194
+                ],
+                [
+                  337,
+                  116489
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1284,
+              "dr": 0.9971,
+              "precision": 0.7341,
+              "recall": 0.9971,
+              "f1": 0.8456,
+              "roc_auc": 0.9608,
+              "pr_auc": 0.808,
+              "confusion_matrix": [
+                [
+                  286410,
+                  42198
+                ],
+                [
+                  337,
+                  116489
+                ]
+              ],
+              "any_flag_fpr": 0.1284,
+              "any_flag_dr": 0.9971
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9456,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9995,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.9995,
+                "any_flag_dr": 0.9995,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8897,
+                "xgb_dr": 0.0019,
+                "hybrid_dr": 0.8897,
+                "any_flag_dr": 0.8897,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0836,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0836,
+              "any_flag_dr": 0.0836,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0836
+        },
+        "one_day_wed": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.564518,
+            "score_median_calib": -0.448542,
+            "score_floor_calib": -0.680494,
+            "calib_rows": 55704,
+            "calib_if_only_fpr": 0.0449,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.0449,
+            "calib_any_flag_fpr": 0.0449
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1031,
+              "dr": 0.989,
+              "precision": 0.7732,
+              "recall": 0.989,
+              "f1": 0.8679,
+              "roc_auc": 0.9481,
+              "pr_auc": 0.7077,
+              "confusion_matrix": [
+                [
+                  294722,
+                  33886
+                ],
+                [
+                  1288,
+                  115538
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1031,
+              "dr": 0.989,
+              "precision": 0.7732,
+              "recall": 0.989,
+              "f1": 0.8679,
+              "roc_auc": 0.9906,
+              "pr_auc": 0.9539,
+              "confusion_matrix": [
+                [
+                  294717,
+                  33891
+                ],
+                [
+                  1288,
+                  115538
+                ]
+              ],
+              "any_flag_fpr": 0.1031,
+              "any_flag_dr": 0.989
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9456,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.992,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.992,
+                "any_flag_dr": 0.992,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8567,
+                "xgb_dr": 0.0019,
+                "hybrid_dr": 0.8567,
+                "any_flag_dr": 0.8571,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0245,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0245,
+              "any_flag_dr": 0.0245,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0245
+        },
+        "one_day_mon": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.542231,
+            "score_median_calib": -0.455979,
+            "score_floor_calib": -0.628483,
+            "calib_rows": 80259,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1212,
+              "dr": 0.9968,
+              "precision": 0.7452,
+              "recall": 0.9968,
+              "f1": 0.8528,
+              "roc_auc": 0.9596,
+              "pr_auc": 0.8039,
+              "confusion_matrix": [
+                [
+                  288782,
+                  39826
+                ],
+                [
+                  369,
+                  116457
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1212,
+              "dr": 0.9968,
+              "precision": 0.7451,
+              "recall": 0.9968,
+              "f1": 0.8528,
+              "roc_auc": 0.9608,
+              "pr_auc": 0.8084,
+              "confusion_matrix": [
+                [
+                  288777,
+                  39831
+                ],
+                [
+                  369,
+                  116457
+                ]
+              ],
+              "any_flag_fpr": 0.1212,
+              "any_flag_dr": 0.9968
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9456,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.9993,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.9993,
+                "any_flag_dr": 0.9993,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8882,
+                "xgb_dr": 0.0019,
+                "hybrid_dr": 0.8882,
+                "any_flag_dr": 0.8882,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0556,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0556,
+              "any_flag_dr": 0.0556,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0556
+        },
+        "multi_day_mon_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.546335,
+            "score_median_calib": -0.449104,
+            "score_floor_calib": -0.643567,
+            "calib_rows": 259891,
+            "calib_if_only_fpr": 0.045,
+            "calib_xgb_override_fpr": 0.0,
+            "calib_combined_alert_fpr": 0.045,
+            "calib_any_flag_fpr": 0.045
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1168,
+              "dr": 0.9965,
+              "precision": 0.7521,
+              "recall": 0.9965,
+              "f1": 0.8572,
+              "roc_auc": 0.9482,
+              "pr_auc": 0.7079,
+              "confusion_matrix": [
+                [
+                  290226,
+                  38382
+                ],
+                [
+                  410,
+                  116416
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1168,
+              "dr": 0.9965,
+              "precision": 0.752,
+              "recall": 0.9965,
+              "f1": 0.8572,
+              "roc_auc": 0.9506,
+              "pr_auc": 0.742,
+              "confusion_matrix": [
+                [
+                  290221,
+                  38387
+                ],
+                [
+                  410,
+                  116416
+                ]
+              ],
+              "any_flag_fpr": 0.1168,
+              "any_flag_dr": 0.9965
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9456,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.999,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.999,
+                "any_flag_dr": 0.999,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8839,
+                "xgb_dr": 0.0019,
+                "hybrid_dr": 0.8839,
+                "any_flag_dr": 0.8843,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0544,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0544,
+              "any_flag_dr": 0.0544,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0544
+        },
+        "worst_day_mon_thu": {
+          "calibration": {
+            "max_target_fpr": 0.045,
+            "xgb_override_thr": 0.8,
+            "if_raw_threshold": -0.564518,
+            "score_median_calib": -0.449104,
+            "score_floor_calib": -0.679932,
+            "calib_rows": 259891,
+            "calib_combined_alert_fpr": 0.0285,
+            "calib_any_flag_fpr": 0.0285,
+            "worst_day": "2017-07-05",
+            "per_day_if_raw_thresholds": {
+              "2017-07-03": -0.542231,
+              "2017-07-04": -0.546012,
+              "2017-07-05": -0.564518,
+              "2017-07-06": -0.536916
+            }
+          },
+          "known": {
+            "if_only": {
+              "fpr": 0.1031,
+              "dr": 0.989,
+              "precision": 0.7732,
+              "recall": 0.989,
+              "f1": 0.8679,
+              "roc_auc": 0.9481,
+              "pr_auc": 0.7077,
+              "confusion_matrix": [
+                [
+                  294722,
+                  33886
+                ],
+                [
+                  1288,
+                  115538
+                ]
+              ]
+            },
+            "hybrid": {
+              "fpr": 0.1031,
+              "dr": 0.989,
+              "precision": 0.7732,
+              "recall": 0.989,
+              "f1": 0.8679,
+              "roc_auc": 0.9886,
+              "pr_auc": 0.9389,
+              "confusion_matrix": [
+                [
+                  294717,
+                  33891
+                ],
+                [
+                  1288,
+                  115538
+                ]
+              ],
+              "any_flag_fpr": 0.1031,
+              "any_flag_dr": 0.989
+            },
+            "xgb_only_fpr": 0.0,
+            "xgb_only_dr": 0.9456,
+            "per_tool": {
+              "DDoS": {
+                "support": 114251,
+                "if_dr": 0.992,
+                "xgb_dr": 0.9669,
+                "hybrid_dr": 0.992,
+                "any_flag_dr": 0.992,
+                "top_label": "DOS"
+              },
+              "PortScan": {
+                "support": 2575,
+                "if_dr": 0.8567,
+                "xgb_dr": 0.0019,
+                "hybrid_dr": 0.8567,
+                "any_flag_dr": 0.8571,
+                "top_label": "NONE"
+              }
+            }
+          },
+          "unseen_friday_bot": {
+            "Bot": {
+              "support": 1674,
+              "if_dr": 0.0245,
+              "xgb_dr": 0.0,
+              "hybrid_dr": 0.0245,
+              "any_flag_dr": 0.0245,
+              "top_label": "NONE"
+            }
+          },
+          "unseen_dr": 0.0245
+        }
+      },
+      "loto": {
+        "DDoS": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 114251,
+          "tune_ben_fpr_if": 0.0387,
+          "tune_ben_fpr_hybrid": 0.0387,
+          "tune_ben_any_flag_fpr": 0.0387,
+          "held_out_tool": {
+            "support": 114251,
+            "if_dr": 0.9823,
+            "xgb_dr": 0.9669,
+            "hybrid_dr": 0.9823,
+            "hybrid_any_flag_dr": 0.9823,
+            "hybrid_detected": 112229,
+            "if_roc_auc": 0.9962,
+            "hybrid_roc_auc": 0.9984,
+            "top_label": "DOS"
+          }
+        },
+        "DoS Hulk": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 134350,
+          "tune_ben_fpr_if": 0.0387,
+          "tune_ben_fpr_hybrid": 0.0387,
+          "tune_ben_any_flag_fpr": 0.0387,
+          "held_out_tool": {
+            "support": 134350,
+            "if_dr": 0.999,
+            "xgb_dr": 0.999,
+            "hybrid_dr": 0.999,
+            "hybrid_any_flag_dr": 0.9992,
+            "hybrid_detected": 134216,
+            "if_roc_auc": 0.9975,
+            "hybrid_roc_auc": 0.9993,
+            "top_label": "DOS"
+          }
+        },
+        "DoS GoldenEye": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 8239,
+          "tune_ben_fpr_if": 0.0387,
+          "tune_ben_fpr_hybrid": 0.0387,
+          "tune_ben_any_flag_fpr": 0.0387,
+          "held_out_tool": {
+            "support": 8239,
+            "if_dr": 0.8562,
+            "xgb_dr": 0.9137,
+            "hybrid_dr": 0.9139,
+            "hybrid_any_flag_dr": 0.9139,
+            "hybrid_detected": 7530,
+            "if_roc_auc": 0.9829,
+            "hybrid_roc_auc": 0.9945,
+            "top_label": "DOS"
+          }
+        },
+        "DoS slowloris": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 4895,
+          "tune_ben_fpr_if": 0.0387,
+          "tune_ben_fpr_hybrid": 0.0387,
+          "tune_ben_any_flag_fpr": 0.0387,
+          "held_out_tool": {
+            "support": 4895,
+            "if_dr": 0.9428,
+            "xgb_dr": 0.5007,
+            "hybrid_dr": 0.9739,
+            "hybrid_any_flag_dr": 0.9739,
+            "hybrid_detected": 4767,
+            "if_roc_auc": 0.9894,
+            "hybrid_roc_auc": 0.9942,
+            "top_label": "DOS"
+          }
+        },
+        "DoS Slowhttptest": {
+          "macro_class": "DOS",
+          "support_excl_fresh_final": 4095,
+          "tune_ben_fpr_if": 0.0387,
+          "tune_ben_fpr_hybrid": 0.0387,
+          "tune_ben_any_flag_fpr": 0.0387,
+          "held_out_tool": {
+            "support": 4095,
+            "if_dr": 0.9272,
+            "xgb_dr": 0.3587,
+            "hybrid_dr": 0.9292,
+            "hybrid_any_flag_dr": 0.9292,
+            "hybrid_detected": 3805,
+            "if_roc_auc": 0.9895,
+            "hybrid_roc_auc": 0.9905,
+            "top_label": "NONE"
+          }
+        },
+        "FTP-Patator": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 4043,
+          "tune_ben_fpr_if": 0.0387,
+          "tune_ben_fpr_hybrid": 0.0387,
+          "tune_ben_any_flag_fpr": 0.0387,
+          "held_out_tool": {
+            "support": 4043,
+            "if_dr": 0.8192,
+            "xgb_dr": 0.0413,
+            "hybrid_dr": 0.8605,
+            "hybrid_any_flag_dr": 0.8835,
+            "hybrid_detected": 3479,
+            "if_roc_auc": 0.9614,
+            "hybrid_roc_auc": 0.9632,
+            "top_label": "NONE"
+          }
+        },
+        "SSH-Patator": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 2958,
+          "tune_ben_fpr_if": 0.0387,
+          "tune_ben_fpr_hybrid": 0.0387,
+          "tune_ben_any_flag_fpr": 0.0387,
+          "held_out_tool": {
+            "support": 2958,
+            "if_dr": 0.1173,
+            "xgb_dr": 0.022,
+            "hybrid_dr": 0.1352,
+            "hybrid_any_flag_dr": 0.8658,
+            "hybrid_detected": 400,
+            "if_roc_auc": 0.9573,
+            "hybrid_roc_auc": 0.9583,
+            "top_label": "BRUTE_FORCE"
+          }
+        },
+        "Web Attack - Brute Force": {
+          "macro_class": "BRUTE_FORCE",
+          "support_excl_fresh_final": 1246,
+          "tune_ben_fpr_if": 0.0387,
+          "tune_ben_fpr_hybrid": 0.0387,
+          "tune_ben_any_flag_fpr": 0.0387,
+          "held_out_tool": {
+            "support": 1246,
+            "if_dr": 0.8628,
+            "xgb_dr": 0.0,
+            "hybrid_dr": 0.8628,
+            "hybrid_any_flag_dr": 0.8628,
+            "hybrid_detected": 1075,
+            "if_roc_auc": 0.9612,
+            "hybrid_roc_auc": 0.9612,
+            "top_label": "NONE"
+          }
+        },
+        "PortScan": {
+          "macro_class": "PORT_SCAN",
+          "support_excl_fresh_final": 2575,
+          "tune_ben_fpr_if": 0.0387,
+          "tune_ben_fpr_hybrid": 0.0387,
+          "tune_ben_any_flag_fpr": 0.0387,
+          "held_out_tool": {
+            "support": 2575,
+            "if_dr": 0.7406,
+            "xgb_dr": 0.0,
+            "hybrid_dr": 0.7406,
+            "hybrid_any_flag_dr": 0.7406,
+            "hybrid_detected": 1907,
+            "if_roc_auc": 0.9668,
+            "hybrid_roc_auc": 0.9668,
+            "top_label": "NONE"
+          }
+        }
+      }
+    }
+  }
+}
