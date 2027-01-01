@@ -616,9 +616,15 @@ export function answerQuery(query: string, data: ChatbotData): ChatbotAnswer {
   }
 }
 
-export function formatChatbotAnswer(text: string, mode: DataMode): string {
+export function formatChatbotAnswer(
+  text: string,
+  mode: DataMode,
+  origin?: 'gateway' | 'local',
+): string {
   const safeText = redactSensitiveText(text);
-  return mode === 'mock' ? `[MOCK] ${safeText}` : safeText;
+  if (mode === 'mock') return `[MOCK] ${safeText}`;
+  if (origin === 'gateway') return `[LIVE] ${safeText}`;
+  return origin === 'local' && mode === 'live' ? `[LOCAL · LIVE DATA] ${safeText}` : safeText;
 }
 
 export function isConfirmationReply(reply: string): 'confirm' | 'cancel' | null {

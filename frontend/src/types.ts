@@ -43,6 +43,7 @@ export interface GatewaySession {
   threat_history: number[];
 }
 export type SessionsResponse = ApiSuccess<GatewaySession[]>;
+export type SessionDetailResponse = ApiSuccess<GatewaySession>;
 
 export interface GatewayDevice {
   device_id: string;
@@ -56,6 +57,17 @@ export interface GatewayDevice {
   rate_limit: number;
 }
 export type DevicesResponse = ApiSuccess<GatewayDevice[]>;
+export type DeviceDetailResponse = ApiSuccess<GatewayDevice>;
+
+export interface DeviceKeyMetadata {
+  device_id: string;
+  fingerprint: string | null;
+  registered_at: string;
+  last_seen: string;
+  active_sessions: number;
+  status: string;
+}
+export type DeviceKeysResponse = ApiSuccess<DeviceKeyMetadata[]>;
 
 export interface TopologyNode {
   id: string;

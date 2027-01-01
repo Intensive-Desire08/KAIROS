@@ -105,6 +105,66 @@ describe('gateway API mock handling', () => {
     );
   });
 
+  it('fetches encoded session and device details from their typed endpoints', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    get.mockResolvedValue({ data: { status: 'success', data: {} } });
+    const { fetchDeviceDetails, fetchSessionDetails } = await import('./api');
+
+    await fetchSessionDetails('session/1');
+    await fetchDeviceDetails('device/1');
+
+    expect(get).toHaveBeenNthCalledWith(1, '/api/dashboard/sessions/session%2F1');
+    expect(get).toHaveBeenNthCalledWith(2, '/api/dashboard/devices/device%2F1');
+  });
+
+  it('returns only device key fingerprints and metadata in mock mode', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'true');
+    const [{ fetchDeviceKeys }, { mockDeviceKeys }] = await Promise.all([
+      import('./api'),
+      import('./mock'),
+    ]);
+
+    const result = await fetchDeviceKeys();
+
+    expect(result.payload).toEqual(mockDeviceKeys);
+    expect(JSON.stringify(result.payload)).not.toMatch(/private.?key|session.?key/i);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('uses the devices endpoint for safe key metadata in live mode', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    get.mockResolvedValue({
+      data: {
+        status: 'success',
+        data: [{
+          device_id: 'device-1',
+          type: 'sensor',
+          registered_at: '2026-09-05T14:00:00Z',
+          last_seen: '2026-09-05T14:30:15Z',
+          public_key_fingerprint: 'SHA-256: ab:cd:ef:01',
+          private_key: 'must-not-be-returned',
+          active_sessions: 2,
+          status: 'online',
+          is_blocked: false,
+          rate_limit: 100,
+        }],
+      },
+    });
+    const { fetchDeviceKeys } = await import('./api');
+
+    const result = await fetchDeviceKeys();
+
+    expect(result.payload.data[0]).toEqual({
+      device_id: 'device-1',
+      fingerprint: 'SHA-256: ab:cd:ef:01',
+      registered_at: '2026-09-05T14:00:00Z',
+      last_seen: '2026-09-05T14:30:15Z',
+      active_sessions: 2,
+      status: 'online',
+    });
+    expect(JSON.stringify(result.payload)).not.toContain('must-not-be-returned');
+  });
+
   it('clears the stored session and emits auth expiry when the gateway returns 401', async () => {
     vi.stubEnv('VITE_USE_MOCK', 'false');
     await import('./api');

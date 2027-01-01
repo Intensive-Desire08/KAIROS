@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchBlocklist,
   fetchDashboardSummary,
+  fetchDeviceKeys,
   fetchDevices,
   fetchLogs,
   fetchSessions,
+  generateReport,
   rotateKeys,
   unblockIp,
 } from '../services/api';
@@ -14,7 +16,9 @@ import type { GatewayResult } from '../services/api';
 import type {
   BlocklistResponse,
   DevicesResponse,
+  DeviceKeysResponse,
   LogsResponse,
+  ReportResponse,
   RotateKeysResponse,
   SessionsResponse,
   UnblockIpResponse,
@@ -22,7 +26,9 @@ import type {
 import {
   mockDashboardSummary,
   mockDevices,
+  mockDeviceKeys,
   mockLogs,
+  mockReport,
   mockSessions,
 } from '../services/mock';
 import TerminalConsole from './TerminalConsole';
@@ -38,9 +44,11 @@ const terminalMock = vi.hoisted(() => ({
 const apiMock = vi.hoisted(() => ({
   fetchBlocklist: vi.fn(),
   fetchDashboardSummary: vi.fn(),
+  fetchDeviceKeys: vi.fn(),
   fetchDevices: vi.fn(),
   fetchLogs: vi.fn(),
   fetchSessions: vi.fn(),
+  generateReport: vi.fn(),
   rotateKeys: vi.fn(),
   unblockIp: vi.fn(),
 }));
@@ -64,10 +72,12 @@ vi.mock('../services/api', async (importOriginal) => {
     ...actual,
     fetchBlocklist: apiMock.fetchBlocklist,
     fetchDashboardSummary: apiMock.fetchDashboardSummary,
+    fetchDeviceKeys: apiMock.fetchDeviceKeys,
     fetchDevices: apiMock.fetchDevices,
     fetchLogs: apiMock.fetchLogs,
     fetchSessions: apiMock.fetchSessions,
-    isMockMode: true,
+    generateReport: apiMock.generateReport,
+    isMockMode: false,
     rotateKeys: apiMock.rotateKeys,
     unblockIp: apiMock.unblockIp,
   };
@@ -141,8 +151,10 @@ beforeEach(() => {
       rate_limit: 100,
     }],
   }));
+  vi.mocked(fetchDeviceKeys).mockResolvedValue(result<DeviceKeysResponse>(mockDeviceKeys));
   vi.mocked(fetchLogs).mockResolvedValue(result<LogsResponse>(mockLogs));
   vi.mocked(fetchSessions).mockResolvedValue(result<SessionsResponse>(mockSessions));
+  vi.mocked(generateReport).mockResolvedValue(result<ReportResponse>(mockReport({ type: 'daily' })));
   vi.mocked(rotateKeys).mockResolvedValue(result<RotateKeysResponse>({
     status: 'success',
     message: 'Keys rotated.',
@@ -165,6 +177,17 @@ describe('admin terminal', () => {
 
     expect(fetchDevices).toHaveBeenCalledOnce();
     expect(terminalMock.writeln.mock.calls.flat().join('\n')).toContain('[MOCK] device-1 | online');
+  });
+
+  it('prints only device key fingerprints and metadata', async () => {
+    await renderConsole();
+    await click(findButton('View Keys'));
+
+    const output = terminalMock.writeln.mock.calls.flat().join('\n');
+    expect(fetchDeviceKeys).toHaveBeenCalledOnce();
+    expect(output).toContain('fingerprint: SHA-256: 9d:4f:2c:81');
+    expect(output).toContain('registered:');
+    expect(output).not.toMatch(/private.?key|session.?key/i);
   });
 
   it('requires choosing and confirming a listed IP before unblocking it', async () => {
@@ -205,7 +228,7 @@ describe('admin terminal', () => {
     await click(findButton('View Devices'));
 
     expect(terminalMock.writeln.mock.calls.flat().join('\n'))
-      .toContain('[MOCK] ERROR: VIEW_DEVICES failed. Gateway returned 503');
+      .toContain('[LIVE] ERROR: VIEW_DEVICES failed. Gateway returned 503');
   });
 
   it('generates a sourced report from dashboard APIs and exposes both downloads', async () => {
@@ -217,9 +240,69 @@ describe('admin terminal', () => {
     expect(fetchDevices).toHaveBeenCalledOnce();
     expect(fetchBlocklist).toHaveBeenCalledOnce();
     expect(fetchLogs).toHaveBeenCalledOnce();
+    expect(generateReport).toHaveBeenCalledWith({ type: 'daily' });
     expect(terminalMock.writeln.mock.calls.flat().join('\n')).toContain('[MOCK] Data source: MOCK');
     expect(findButton('Download JSON')).toBeDefined();
     expect(findButton('Download TXT')).toBeDefined();
+  });
+
+  it('uses a live gateway report response without rebuilding it locally', async () => {
+    const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:safe-report');
+    const revokeObjectURL = vi.fn();
+    const clickLink = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    vi.mocked(generateReport).mockResolvedValueOnce({
+      payload: {
+        status: 'success',
+        data: {
+          text: 'Gateway-generated report.',
+          json: {
+            type: 'daily',
+            private_key: 'must-not-be-exported',
+            key_fingerprint: 'SHA-256: safe-fingerprint',
+          },
+          type: 'daily',
+        },
+      },
+      source: 'live',
+      offline: false,
+    });
+    await renderConsole();
+    await click(findButton('Generate Report'));
+
+    expect(fetchDashboardSummary).not.toHaveBeenCalled();
+    expect(terminalMock.writeln.mock.calls.flat().join('\n'))
+      .toContain('[LIVE] Report source: LIVE gateway report service.');
+    expect(terminalMock.writeln.mock.calls.flat().join('\n')).toContain('Gateway-generated report.');
+    await click(findButton('Download JSON'));
+    const blob = createObjectURL.mock.calls[0]?.[0];
+    if (!blob) throw new Error('Report JSON was not downloaded');
+    const json = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') resolve(reader.result);
+        else reject(new Error('Downloaded report was not text'));
+      };
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+    expect(json).not.toContain('must-not-be-exported');
+    expect(json).toContain('safe-fingerprint');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:safe-report');
+    clickLink.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to the local report generator when the gateway report fails', async () => {
+    vi.mocked(generateReport).mockRejectedValueOnce(new Error('Gateway returned 503'));
+    await renderConsole();
+    await click(findButton('Generate Report'));
+
+    expect(fetchDashboardSummary).toHaveBeenCalledOnce();
+    expect(terminalMock.writeln.mock.calls.flat().join('\n'))
+      .toContain('[LIVE] Gateway report request failed; using the local report generator.');
+    expect(terminalMock.writeln.mock.calls.flat().join('\n'))
+      .toContain('[MOCK] Report source: LOCAL MOCK report generator.');
   });
 
   it('downloads the generated report as a Blob', async () => {

@@ -7,6 +7,8 @@ import type {
   ChatResponse,
   DashboardSummaryResponse,
   DataMode,
+  DeviceDetailResponse,
+  DeviceKeysResponse,
   DevicesResponse,
   HeatmapResponse,
   LogsResponse,
@@ -14,6 +16,7 @@ import type {
   ReportResponse,
   RotateKeysResponse,
   SessionsResponse,
+  SessionDetailResponse,
   ToggleMonitoringRequest,
   ToggleMonitoringResponse,
   TopologyResponse,
@@ -30,6 +33,8 @@ import {
   mockBlocklist,
   mockChat,
   mockDashboardSummary,
+  mockDeviceDetails,
+  mockDeviceKeys,
   mockDevices,
   mockHeatmap,
   mockLogs,
@@ -37,6 +42,7 @@ import {
   mockRotateKeys,
   mockRotateSessionKey,
   createMockSessions,
+  mockSessionDetails,
   mockToggleMonitoring,
   mockTopology,
   mockUnblockIp,
@@ -160,11 +166,56 @@ export const fetchSessions = (): Promise<GatewayResult<SessionsResponse>> =>
     createMockSessions,
   );
 
+export const fetchSessionDetails = (sessionId: string): Promise<GatewayResult<SessionDetailResponse>> =>
+  request(
+    () => gatewayClient.get<SessionDetailResponse>(
+      `/api/dashboard/sessions/${encodeURIComponent(sessionId)}`,
+    ),
+    () => mockSessionDetails(sessionId),
+  );
+
 export const fetchDevices = (): Promise<GatewayResult<DevicesResponse>> =>
   request(
     () => gatewayClient.get<DevicesResponse>('/api/dashboard/devices'),
     () => mockDevices,
   );
+
+export const fetchDeviceDetails = (deviceId: string): Promise<GatewayResult<DeviceDetailResponse>> =>
+  request(
+    () => gatewayClient.get<DeviceDetailResponse>(
+      `/api/dashboard/devices/${encodeURIComponent(deviceId)}`,
+    ),
+    () => mockDeviceDetails(deviceId),
+  );
+
+function deviceKeyMetadata(response: DevicesResponse): DeviceKeysResponse {
+  return {
+    status: 'success',
+    data: response.data.map((device) => ({
+      device_id: device.device_id,
+      fingerprint: device.public_key_fingerprint ?? null,
+      registered_at: device.registered_at,
+      last_seen: device.last_seen,
+      active_sessions: device.active_sessions,
+      status: device.status,
+    })),
+  };
+}
+
+export async function fetchDeviceKeys(): Promise<GatewayResult<DeviceKeysResponse>> {
+  if (USE_MOCK) return mockResult(() => mockDeviceKeys);
+  try {
+    const response = await gatewayClient.get<DevicesResponse>('/api/dashboard/devices');
+    return {
+      payload: deviceKeyMetadata(response.data),
+      source: 'live',
+      offline: false,
+    };
+  } catch (error) {
+    if (isNetworkFailure(error)) return mockResult(() => mockDeviceKeys, true);
+    throw error;
+  }
+}
 
 export const fetchTopology = (): Promise<GatewayResult<TopologyResponse>> =>
   request(
@@ -254,7 +305,10 @@ export const toggleMonitoring = (
 export const gatewayApi = {
   fetchDashboardSummary,
   fetchSessions,
+  fetchSessionDetails,
   fetchDevices,
+  fetchDeviceDetails,
+  fetchDeviceKeys,
   fetchTopology,
   fetchHeatmap,
   fetchBlocklist,

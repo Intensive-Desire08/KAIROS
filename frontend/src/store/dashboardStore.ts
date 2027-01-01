@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import { gatewayApi } from '../services/api';
-import { mapGatewayDashboard } from '../services/dashboardMapper';
+import {
+  ACTION_LOG_BUFFER_SIZE,
+  mapGatewayDashboard,
+  mapGatewayLogsToActions,
+} from '../services/dashboardMapper';
+import { hasStoredAuthToken } from '../services/auth';
 import { mockDashboardSnapshot } from '../mockData';
 import { mockActions, mockBlocklist, mockLogs } from '../services/mock';
 import { getThreatLevelFromScore } from '../utils/threatLevel';
@@ -70,8 +75,15 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
         gatewayApi.fetchTopology(),
         gatewayApi.fetchHeatmap(),
       ]);
-      const responses = [summary, sessions, devices, topology, heatmap];
+      const logs = hasStoredAuthToken() ? await gatewayApi.fetchLogs() : null;
+      const responses = [summary, sessions, devices, topology, heatmap, ...(logs ? [logs] : [])];
       const offline = responses.some((result) => result.offline);
+      const usingMockData = responses.some((result) => result.source === 'mock');
+      const actions = logs
+        ? mapGatewayLogsToActions(logs.payload.data)
+        : usingMockData
+          ? mockActions.slice(0, ACTION_LOG_BUFFER_SIZE)
+          : [];
       set({
         snapshot: mapGatewayDashboard(
           summary.payload.data,
@@ -80,9 +92,10 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
           topology.payload.data,
           heatmap.payload.data,
           responses.every((result) => result.source === 'live'),
-          responses.some((result) => result.source === 'mock') ? mockActions : [],
+          actions,
         ),
-        dataMode: responses.some((result) => result.source === 'mock') ? 'mock' : 'live',
+        logs: logs?.payload.data ?? (usingMockData ? mockLogs.data : []),
+        dataMode: usingMockData ? 'mock' : 'live',
         offline,
         loading: false,
       });
@@ -102,20 +115,15 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
       return;
     }
     try {
-      const [blocklist, logs] = await Promise.all([
-        gatewayApi.fetchBlocklist(),
-        gatewayApi.fetchLogs(),
-      ]);
+      const blocklist = await gatewayApi.fetchBlocklist();
       const current = get();
       set({
         blocklist: blocklist.payload.data,
-        logs: logs.payload.data,
         dataMode: current.dataMode === 'mock'
           || blocklist.source === 'mock'
-          || logs.source === 'mock'
           ? 'mock'
           : 'live',
-        offline: current.offline || blocklist.offline || logs.offline,
+        offline: current.offline || blocklist.offline,
         chatbotLoading: false,
       });
     } catch (error) {
@@ -388,7 +396,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
                 severity: payload.success ? 'low' as const : 'high' as const,
                 status: payload.success ? 'complete' as const : 'failed' as const,
                 summary: payload.reason,
-              }, ...snapshot.actions].slice(0, 50),
+              }, ...snapshot.actions].slice(0, ACTION_LOG_BUFFER_SIZE),
             },
           };
         }

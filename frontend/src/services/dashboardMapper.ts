@@ -3,11 +3,53 @@ import type {
   DashboardSnapshot,
   DashboardSummaryData,
   DevicesResponse,
+  GatewayLogEntry,
   HeatmapResponse,
   SessionsResponse,
   TopologyResponse,
 } from '../types';
 import { getThreatLevelFromScore } from '../utils/threatLevel';
+
+export const ACTION_LOG_BUFFER_SIZE = 100;
+
+function logSeverity(level: string): ActionEntry['severity'] {
+  switch (level.toLowerCase()) {
+    case 'critical':
+    case 'error':
+      return 'critical';
+    case 'warning':
+    case 'warn':
+      return 'high';
+    case 'notice':
+      return 'medium';
+    default:
+      return 'low';
+  }
+}
+
+function safeLogLabel(value: string | undefined, fallback: string): string {
+  const safeValue = value?.replace(/[^a-zA-Z0-9._:-]/g, '').slice(0, 64);
+  return safeValue || fallback;
+}
+
+export function mapGatewayLogsToActions(logs: GatewayLogEntry[]): ActionEntry[] {
+  return logs.slice(0, ACTION_LOG_BUFFER_SIZE).map((log) => {
+    const type = safeLogLabel(log.action_type, 'Gateway event');
+    const timestamp = Date.parse(log.timestamp);
+    const target = safeLogLabel(log.device_id ?? log.session_id, 'gateway');
+    const failed = ['error', 'failed'].includes(log.level.toLowerCase());
+    return {
+      id: safeLogLabel(log.id, 'gateway-log'),
+      type: type.replace(/[_-]/g, ' '),
+      target,
+      severity: logSeverity(log.level),
+      status: failed ? 'failed' : 'complete',
+      summary: `${type.replace(/[_-]/g, ' ')} recorded at ${
+        Number.isNaN(timestamp) ? 'an unknown time' : new Date(timestamp).toLocaleString()
+      }.`,
+    };
+  });
+}
 
 export function mapGatewayDashboard(
   summary: DashboardSummaryData,

@@ -5,7 +5,13 @@ import {
   isConfirmationReply,
   type ChatbotAction,
 } from '../chatbot';
-import { rotateKeys, rotateSessionKey, unblockIp } from '../services/api';
+import {
+  isMockMode,
+  rotateKeys,
+  rotateSessionKey,
+  sendChatQuery,
+  unblockIp,
+} from '../services/api';
 import { useDashboardStore } from '../store/dashboardStore';
 
 interface ChatMessage {
@@ -102,8 +108,37 @@ export default function AdminChatPanel() {
       dataMode,
       offline,
     });
-    appendMessage('assistant', formatChatbotAnswer(answer.text, dataMode));
-    if (answer.action) setPendingAction(answer.action);
+    if (answer.action) {
+      appendMessage('assistant', formatChatbotAnswer(answer.text, dataMode, 'local'));
+      setPendingAction(answer.action);
+      return;
+    }
+
+    if (isMockMode || dataMode !== 'live' || offline) {
+      appendMessage('assistant', formatChatbotAnswer(answer.text, dataMode, 'local'));
+      return;
+    }
+
+    setActionBusy(true);
+    try {
+      const result = await sendChatQuery({ query });
+      if (result.source === 'live' && !result.offline) {
+        appendMessage('assistant', formatChatbotAnswer(result.payload.data.text, 'live', 'gateway'));
+      } else {
+        const mode = result.source === 'mock' ? 'mock' : dataMode;
+        const fallbackText = result.offline
+          ? `${answer.text} (gateway chatbot unavailable; local fallback)`
+          : answer.text;
+        appendMessage('assistant', formatChatbotAnswer(fallbackText, mode, 'local'));
+      }
+    } catch {
+      appendMessage(
+        'assistant',
+        formatChatbotAnswer(`${answer.text} (gateway chatbot unavailable; local fallback)`, dataMode, 'local'),
+      );
+    } finally {
+      setActionBusy(false);
+    }
   }
 
   return (

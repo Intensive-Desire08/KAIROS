@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from 'xterm';
+import { redactSensitiveText } from '../chatbot';
 import type {
   BlocklistEntry,
   DataMode,
+  DeviceKeysResponse,
   DevicesResponse,
   GatewaySession,
+  ReportRequest,
   ReportType,
 } from '../types';
 import {
   fetchBlocklist,
   fetchDashboardSummary,
+  fetchDeviceKeys,
   fetchDevices,
   fetchLogs,
   fetchSessions,
+  generateReport,
   isMockMode,
   rotateKeys,
   toggleMonitoring,
@@ -21,8 +26,6 @@ import {
 } from '../services/api';
 import {
   buildReport,
-  serializeReport,
-  type ReportArtifact,
   type ReportTimeRange,
   type ReportingData,
 } from '../reporting';
@@ -48,6 +51,17 @@ function safeTerminalText(value: string): string {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
 }
 
+function safeReportJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(safeReportJson);
+  if (typeof value === 'string') return redactSensitiveText(value);
+  if (typeof value !== 'object' || value === null) return value;
+  const safeEntries = Object.entries(value).filter(([name]) => {
+    if (/(secret|token|password|credential|authorization|entropy)/i.test(name)) return false;
+    return !/key/i.test(name) || /(fingerprint|lifetime|age|rotation|count)/i.test(name);
+  }).map(([name, item]) => [name, safeReportJson(item)]);
+  return Object.fromEntries(safeEntries);
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Unknown error';
 }
@@ -57,6 +71,21 @@ function formatDevices(payload: DevicesResponse): string[] {
   return payload.data.map((device) =>
     `${device.device_id} | ${device.status} | sessions: ${device.active_sessions} | blocked: ${device.is_blocked}`,
   );
+}
+
+function formatDeviceKeys(payload: DeviceKeysResponse): string[] {
+  if (payload.data.length === 0) return ['No device keys registered.'];
+  return payload.data.map((device) =>
+    `${device.device_id} | fingerprint: ${device.fingerprint ?? 'unavailable'}`
+    + ` | registered: ${device.registered_at} | last seen: ${device.last_seen}`
+    + ` | status: ${device.status} | sessions: ${device.active_sessions}`,
+  );
+}
+
+interface DownloadableReport {
+  type: ReportType;
+  text: string;
+  json: unknown;
 }
 
 export default function TerminalConsole() {
@@ -70,7 +99,7 @@ export default function TerminalConsole() {
   const [reportType, setReportType] = useState<ReportType>('daily');
   const [reportSessionId, setReportSessionId] = useState('');
   const [reportTimeRange, setReportTimeRange] = useState<ReportTimeRange>('24h');
-  const [report, setReport] = useState<ReportArtifact | null>(null);
+  const [report, setReport] = useState<DownloadableReport | null>(null);
   const [reportSessions, setReportSessions] = useState<GatewaySession[]>([]);
   const [reportSessionsLoading, setReportSessionsLoading] = useState(true);
   const activeReportSessionId = reportSessions.find(
@@ -121,7 +150,7 @@ export default function TerminalConsole() {
 
   function appendOutput(source: DataMode, message: string): void {
     const lines = message.split(/\r?\n/).map((line) => (
-      `${timestamp()} [${source.toUpperCase()}] ${safeTerminalText(line)}`
+      `${timestamp()} [${source.toUpperCase()}] ${safeTerminalText(redactSensitiveText(line))}`
     ));
     lines.forEach((line) => terminal.current?.writeln(line));
     setOutput((previous) => [...previous, ...lines].slice(-1000));
@@ -179,6 +208,10 @@ export default function TerminalConsole() {
     await execute('VIEW_DEVICES', fetchDevices, formatDevices);
   }
 
+  async function viewKeys(): Promise<void> {
+    await execute('VIEW_KEYS', fetchDeviceKeys, formatDeviceKeys);
+  }
+
   async function confirmAction(): Promise<void> {
     if (!confirmation) return;
     if (confirmation.type === 'rotate') {
@@ -218,8 +251,33 @@ export default function TerminalConsole() {
       ? 'GENERATE_REPORT DAILY'
       : `GENERATE_REPORT ${reportType.toUpperCase()} ${selectedSession}`;
     let source: DataMode = isMockMode ? 'mock' : 'live';
+    const reportRequest: ReportRequest = reportType === 'daily'
+      ? { type: 'daily' }
+      : reportType === 'incident'
+        ? { type: 'incident', session_id: selectedSession, time_range: reportTimeRange }
+        : { type: 'session', session_id: selectedSession };
     setBusy(true);
     try {
+      if (!isMockMode) {
+        try {
+          const generated = await generateReport(reportRequest);
+          if (generated.source === 'live' && !generated.offline) {
+            appendOutput('live', `> ${command}`);
+            appendOutput('live', 'Report source: LIVE gateway report service.');
+            appendOutput('live', redactSensitiveText(generated.payload.data.text));
+            setReport({
+              type: generated.payload.data.type,
+              text: redactSensitiveText(generated.payload.data.text),
+              json: safeReportJson(generated.payload.data.json),
+            });
+            return;
+          }
+          appendOutput('mock', 'Gateway report service unavailable; using the local report generator.');
+        } catch {
+          appendOutput('live', 'Gateway report request failed; using the local report generator.');
+        }
+      }
+
       const [summary, sessions, devices, blocklist, logs] = await Promise.all([
         fetchDashboardSummary(),
         fetchSessions(),
@@ -248,11 +306,16 @@ export default function TerminalConsole() {
           : { type: 'session' as const, sessionId: selectedSession };
       const artifact = buildReport(data, request, new Date().toISOString());
       appendOutput(source, `> ${command}`);
+      appendOutput(source, `Report source: LOCAL ${source.toUpperCase()} report generator.`);
       if (responses.some((result) => result.offline)) {
         appendOutput(source, 'Gateway unavailable; report uses mock data.');
       }
       appendOutput(source, artifact.text);
-      setReport(artifact);
+      setReport({
+        type: artifact.type,
+        text: redactSensitiveText(artifact.text),
+        json: safeReportJson(artifact.json),
+      });
     } catch (error) {
       appendOutput(source, `> ${command}`);
       appendOutput(source, `ERROR: ${command} failed. ${errorMessage(error)}`);
@@ -268,7 +331,7 @@ export default function TerminalConsole() {
 
   function downloadReport(format: 'json' | 'txt'): void {
     if (!report) return;
-    const content = serializeReport(report, format);
+    const content = format === 'txt' ? report.text : JSON.stringify(report.json, null, 2);
     const blob = new Blob([content], {
       type: format === 'json' ? 'application/json' : 'text/plain',
     });
@@ -308,6 +371,9 @@ export default function TerminalConsole() {
         </button>
         <button className={buttonClass} disabled={busy} onClick={() => void viewDevices()} type="button">
           View Devices
+        </button>
+        <button className={buttonClass} disabled={busy} onClick={() => void viewKeys()} type="button">
+          View Keys
         </button>
         <button className={buttonClass} disabled={busy} onClick={() => void toggleMonitoringState()} type="button">
           Toggle Monitoring

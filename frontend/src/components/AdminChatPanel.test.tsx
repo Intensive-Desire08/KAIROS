@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GatewayResult } from '../services/api';
-import type { RotateKeysResponse, UnblockIpResponse } from '../types';
+import type { ChatResponse, RotateKeysResponse, UnblockIpResponse } from '../types';
 import { mockSessions } from '../services/mock';
 import { useDashboardStore } from '../store/dashboardStore';
 import AdminChatPanel from './AdminChatPanel';
@@ -10,6 +10,7 @@ import AdminChatPanel from './AdminChatPanel';
 const apiMock = vi.hoisted(() => ({
   rotateKeys: vi.fn(),
   rotateSessionKey: vi.fn(),
+  sendChatQuery: vi.fn(),
   unblockIp: vi.fn(),
 }));
 
@@ -19,6 +20,7 @@ vi.mock('../services/api', async (importOriginal) => {
     ...actual,
     rotateKeys: apiMock.rotateKeys,
     rotateSessionKey: apiMock.rotateSessionKey,
+    sendChatQuery: apiMock.sendChatQuery,
     unblockIp: apiMock.unblockIp,
   };
 });
@@ -84,6 +86,10 @@ beforeEach(() => {
     message: 'Session key rotated.',
     rotated: ['sess_1'],
   }));
+  apiMock.sendChatQuery.mockResolvedValue(result<ChatResponse>({
+    status: 'success',
+    data: { text: 'Live gateway answer.', intent: 'SYSTEM_STATUS' },
+  }));
   apiMock.unblockIp.mockResolvedValue(result<UnblockIpResponse>({
     status: 'success',
     message: 'IP unblocked.',
@@ -104,6 +110,7 @@ describe('admin chatbot actions', () => {
     await click(button('Admin chatbot'));
 
     await send('Unblock IP 192.168.1.100');
+    expect(apiMock.sendChatQuery).not.toHaveBeenCalled();
     expect(apiMock.unblockIp).not.toHaveBeenCalled();
     expect(container?.textContent).toContain('Reply CONFIRM');
 
@@ -127,5 +134,37 @@ describe('admin chatbot actions', () => {
     await send(`Rotate keys for session ${sessionId}`);
     await send('yes');
     expect(apiMock.rotateSessionKey).toHaveBeenCalledWith(sessionId);
+  });
+
+  it('uses the gateway for normal live chatbot queries and labels the response', async () => {
+    apiMock.sendChatQuery.mockResolvedValueOnce({
+      payload: {
+        status: 'success',
+        data: { text: 'Live gateway answer.', intent: 'SYSTEM_STATUS' },
+      },
+      source: 'live',
+      offline: false,
+    });
+    useDashboardStore.setState({ dataMode: 'live', offline: false });
+    await renderPanel();
+    await click(button('Admin chatbot'));
+
+    await send('How is the system doing?');
+
+    expect(apiMock.sendChatQuery).toHaveBeenCalledWith({ query: 'How is the system doing?' });
+    expect(container?.textContent).toContain('[LIVE] Live gateway answer.');
+  });
+
+  it('falls back to labeled local answers when a live chatbot request fails', async () => {
+    apiMock.sendChatQuery.mockRejectedValueOnce(new Error('Gateway unavailable'));
+    useDashboardStore.setState({ dataMode: 'live', offline: false });
+    await renderPanel();
+    await click(button('Admin chatbot'));
+
+    await send("What's the threat level?");
+
+    expect(container?.textContent).toContain('[LOCAL · LIVE DATA]');
+    expect(container?.textContent).toContain('gateway chatbot unavailable; local fallback');
+    expect(container?.textContent).toContain('Current threat level: RED');
   });
 });

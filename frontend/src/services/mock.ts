@@ -6,6 +6,8 @@ import type {
   ChatRequest,
   ChatResponse,
   DashboardSummaryResponse,
+  DeviceDetailResponse,
+  DeviceKeysResponse,
   DevicesResponse,
   GatewayLogEntry,
   HeatmapResponse,
@@ -14,6 +16,7 @@ import type {
   ReportResponse,
   RotateKeysResponse,
   SessionsResponse,
+  SessionDetailResponse,
   ToggleMonitoringRequest,
   ToggleMonitoringResponse,
   TopologyResponse,
@@ -103,6 +106,12 @@ export function createMockSessions(): SessionsResponse {
   };
 }
 
+export function mockSessionDetails(id: string): SessionDetailResponse {
+  const session = createMockSessions().data.find((item) => item.session_id === id);
+  if (!session) throw new Error(`Session not found: ${id}`);
+  return { status: 'success', data: session };
+}
+
 export const mockDevices: DevicesResponse = {
   status: 'success',
   data: [
@@ -141,6 +150,24 @@ export const mockDevices: DevicesResponse = {
     },
   ],
 };
+
+export const mockDeviceKeys: DeviceKeysResponse = {
+  status: 'success',
+  data: mockDevices.data.map((device) => ({
+    device_id: device.device_id,
+    fingerprint: device.public_key_fingerprint ?? null,
+    registered_at: device.registered_at,
+    last_seen: device.last_seen,
+    active_sessions: device.active_sessions,
+    status: device.status,
+  })),
+};
+
+export function mockDeviceDetails(id: string): DeviceDetailResponse {
+  const device = mockDevices.data.find((item) => item.device_id === id);
+  if (!device) throw new Error(`Device not found: ${id}`);
+  return { status: 'success', data: device };
+}
 
 export const mockTopology: TopologyResponse = {
   status: 'success',
