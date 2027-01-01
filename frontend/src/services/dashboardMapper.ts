@@ -22,6 +22,8 @@ export function mapGatewayDashboard(
     sessionId: session.session_id,
     source: session.source,
     target: session.target,
+    createdAt: session.created_at,
+    expiresAt: session.expires_at,
     status: session.status,
     duration: session.duration,
     rotationCount: session.rotation_count,
@@ -33,6 +35,9 @@ export function mapGatewayDashboard(
       ) || 0),
     ),
     threatScore: session.current_threat_score,
+    level: session.level,
+    attackLabel: session.attack_label,
+    threatHistory: session.threat_history,
   }));
 
   const history = sessionsResponse.flatMap((session) =>
@@ -54,6 +59,7 @@ export function mapGatewayDashboard(
     status: device.status,
     activeSessions: device.active_sessions,
     lastSeen: device.last_seen,
+    publicKeyFingerprint: device.public_key_fingerprint ?? null,
     isBlocked: device.is_blocked,
     rateLimit: device.rate_limit,
   }));

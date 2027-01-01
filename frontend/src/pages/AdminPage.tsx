@@ -1,12 +1,24 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { clearAuthSession } from '../services/auth';
+import { clearAuthSession, getAuthSession } from '../services/auth';
 import AdminChatPanel from '../components/AdminChatPanel';
 
 const TerminalConsole = lazy(() => import('../components/TerminalConsole'));
+const SESSION_WARNING_MS = 5 * 60 * 1000;
 
 function AdminPage() {
   const navigate = useNavigate();
+  const [expiresAt] = useState(() => getAuthSession()?.expiresAt ?? null);
+  const [remainingMs, setRemainingMs] = useState<number | null>(() =>
+    expiresAt === null ? null : expiresAt - Date.now());
+
+  useEffect(() => {
+    if (expiresAt === null) return undefined;
+    const updateRemaining = () => setRemainingMs(expiresAt - Date.now());
+    updateRemaining();
+    const interval = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(interval);
+  }, [expiresAt]);
 
   function logout() {
     clearAuthSession();
@@ -29,6 +41,21 @@ function AdminPage() {
             Log out
           </button>
         </div>
+        {remainingMs !== null && remainingMs > 0 && remainingMs <= SESSION_WARNING_MS ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+          >
+            <span>Your session will expire soon. Please save your work.</span>
+            <button
+              className="border border-amber-400/50 px-3 py-1.5 font-medium hover:bg-amber-500/10"
+              onClick={logout}
+              type="button"
+            >
+              Log in again
+            </button>
+          </div>
+        ) : null}
         <Suspense fallback={<p className="text-sm text-slate-400" role="status">Loading admin terminal…</p>}>
           <TerminalConsole />
         </Suspense>

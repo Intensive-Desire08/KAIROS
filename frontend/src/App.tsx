@@ -15,10 +15,75 @@ import ThreatHeatMap from './components/ThreatHeatMap';
 import ThreatPosture from './components/ThreatPosture';
 import TopologyPanel from './components/TopologyPanel';
 
+type HealthTone = 'green' | 'yellow' | 'red';
+
+function HealthIndicator({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone: HealthTone;
+}) {
+  const colors = {
+    green: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200',
+    yellow: 'border-amber-500/30 bg-amber-500/10 text-amber-200',
+    red: 'border-rose-500/30 bg-rose-500/10 text-rose-200',
+  }[tone];
+
+  return (
+    <span
+      role="status"
+      aria-label={`${label}: ${value}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] ${colors}`}
+    >
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+      {label}: {value}
+    </span>
+  );
+}
+
 function App() {
   const { snapshot, error, dataMode, offline } = useDashboardStore();
   const tickKeyLifetimes = useDashboardStore((state) => state.tickKeyLifetimes);
-  useWebSocket();
+  const websocket = useWebSocket();
+  const gatewayTone: HealthTone = offline
+    ? 'red'
+    : dataMode === 'mock'
+      ? 'yellow'
+      : snapshot.status.gatewayOnline
+        ? 'green'
+        : 'red';
+  const mlStatus = snapshot.status.mlStatus.toLowerCase();
+  const mlTone: HealthTone = offline
+    ? 'red'
+    : dataMode === 'mock'
+      ? 'yellow'
+      : ['operational', 'connected', 'healthy'].includes(mlStatus)
+        ? 'green'
+        : ['unavailable', 'offline', 'unhealthy', 'down', 'error'].some((state) =>
+          mlStatus.includes(state))
+          ? 'red'
+          : 'yellow';
+  const gatewayLabel = offline
+    ? 'Offline · mock'
+    : dataMode === 'mock'
+      ? 'Mock'
+      : snapshot.status.gatewayOnline
+        ? 'Online'
+        : 'Offline';
+  const mlLabel = offline || dataMode === 'mock' ? 'Mock' : snapshot.status.mlStatus;
+  const websocketLabel = websocket.state === 'mock'
+    ? 'Mock'
+    : websocket.state === 'connected'
+      ? 'Connected'
+      : websocket.reconnecting
+        ? 'Reconnecting…'
+        : websocket.state === 'disconnected'
+          ? 'Disconnected'
+          : 'Connecting…';
+  const websocketTone: HealthTone = websocket.state === 'connected' ? 'green' : 'yellow';
 
   useEffect(() => {
     const interval = window.setInterval(tickKeyLifetimes, 1000);
@@ -34,16 +99,28 @@ function App() {
             <h1 className="text-xl font-semibold text-slate-50">Security Operations Center</h1>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <SecurityLevelBadge level={snapshot.summary.system_level} />
             <div className={`rounded-full border px-3 py-1 text-xs ${dataMode === 'mock' ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'}`}>
               {dataMode === 'live' ? 'Gateway online · live data' : offline ? 'Gateway offline · mock data' : 'Mock data'}
             </div>
+            <HealthIndicator label="Gateway" value={gatewayLabel} tone={gatewayTone} />
+            <HealthIndicator label="ML" value={mlLabel} tone={mlTone} />
+            <HealthIndicator label="WebSocket" value={websocketLabel} tone={websocketTone} />
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
+        {websocket.reconnecting ? (
+          <div
+            role="status"
+            className="border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+          >
+            Reconnecting…
+          </div>
+        ) : null}
+
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <MetricCards snapshot={snapshot} />
         </section>
@@ -78,12 +155,12 @@ function App() {
         </section>
 
         <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-          <SessionTable sessions={snapshot.sessions} />
+          <SessionTable sessions={snapshot.sessions} devices={snapshot.devices} />
           <TopologyPanel topology={snapshot.topology} connections={snapshot.connections} />
         </section>
 
         <section>
-          <DeviceHealth devices={snapshot.devices} />
+          <DeviceHealth devices={snapshot.devices} sessions={snapshot.sessions} />
         </section>
       </main>
     </div>

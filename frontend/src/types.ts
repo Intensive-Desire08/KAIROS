@@ -49,6 +49,7 @@ export interface GatewayDevice {
   type: string;
   registered_at: string;
   last_seen: string;
+  public_key_fingerprint?: string;
   active_sessions: number;
   status: 'online' | 'offline' | string;
   is_blocked: boolean;
@@ -187,12 +188,17 @@ export interface SessionEntry {
   sessionId: string;
   source: string;
   target: string;
+  createdAt: string;
+  expiresAt: string;
   status: string;
   duration: number;
   rotationCount: number;
   keyLifetimeRemaining: number;
   keyLifetimeTotal: number;
   threatScore: number;
+  level: ThreatLevel;
+  attackLabel: string | null;
+  threatHistory: number[];
 }
 
 export interface DeviceHealth {
@@ -202,6 +208,7 @@ export interface DeviceHealth {
   status: string;
   activeSessions: number;
   lastSeen: string;
+  publicKeyFingerprint: string | null;
   isBlocked: boolean;
   rateLimit: number;
 }
@@ -328,6 +335,7 @@ export interface ActionsPanelProps {
 
 export interface SessionTableProps {
   sessions: SessionEntry[];
+  devices: DeviceHealth[];
 }
 
 export interface TopologyPanelProps {
@@ -337,6 +345,7 @@ export interface TopologyPanelProps {
 
 export interface DeviceHealthPanelProps {
   devices: DeviceHealth[];
+  sessions: SessionEntry[];
 }
 
 export type TerminalConsoleProps = Record<string, never>;
@@ -351,7 +360,7 @@ export interface MetricCardProps {
   label: string;
   value: ReactNode;
   detail: string;
-  tone: 'cyan' | 'amber' | 'emerald' | 'purple';
+  tone: 'normal' | 'elevated' | 'critical';
 }
 
 export interface StatusMiniProps {

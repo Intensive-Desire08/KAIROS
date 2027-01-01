@@ -56,6 +56,39 @@ const gatewayClient = axios.create({
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 export const isMockMode = USE_MOCK;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function retryWait(value: unknown): string {
+  if (typeof value !== 'string' && typeof value !== 'number') return 'a little while';
+
+  const raw = String(value).trim();
+  const seconds = Number(raw);
+  const waitSeconds = Number.isFinite(seconds)
+    ? Math.max(1, Math.ceil(seconds))
+    : Math.max(1, Math.ceil((Date.parse(raw) - Date.now()) / 1000));
+  if (!Number.isFinite(waitSeconds)) return 'a little while';
+
+  const minutes = Math.floor(waitSeconds / 60);
+  const remainder = waitSeconds % 60;
+  const parts: string[] = [];
+  if (minutes > 0) parts.push(`${minutes} minute${minutes === 1 ? '' : 's'}`);
+  if (remainder > 0 || parts.length === 0) {
+    parts.push(`${remainder} second${remainder === 1 ? '' : 's'}`);
+  }
+  return parts.join(' and ');
+}
+
+function rateLimitMessage(error: unknown): string | null {
+  if (!isRecord(error) || !isRecord(error.response) || error.response.status !== 429) {
+    return null;
+  }
+  const headers = isRecord(error.response.headers) ? error.response.headers : {};
+  const retryAfter = headers['retry-after'] ?? headers['Retry-After'];
+  return `Too many requests. Please try again in ${retryWait(retryAfter)}.`;
+}
+
 gatewayClient.interceptors.request.use((config) => {
   const hadToken = hasStoredAuthToken();
   const session = getAuthSession();
@@ -69,6 +102,8 @@ gatewayClient.interceptors.request.use((config) => {
 gatewayClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
+    const limitedMessage = rateLimitMessage(error);
+    if (limitedMessage) return Promise.reject(new Error(limitedMessage));
     if (
       typeof error === 'object'
       && error !== null

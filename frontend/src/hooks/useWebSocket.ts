@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useDashboardStore } from '../store/dashboardStore';
 import type {
   DashboardGatewayEvent,
@@ -7,10 +7,17 @@ import type {
 
 type JsonRecord = Record<string, unknown>;
 
-const POLL_INTERVAL_MS = 15000;
+const POLL_INTERVAL_MS = 5000;
 const INITIAL_RECONNECT_MS = 1000;
 const MAX_RECONNECT_MS = 30000;
+const RECONNECT_FAILURE_THRESHOLD = 5;
 const threatLevels: ThreatLevel[] = ['green', 'yellow', 'orange', 'red'];
+
+export interface WebSocketStatus {
+  state: 'connecting' | 'connected' | 'disconnected' | 'mock';
+  failedAttempts: number;
+  reconnecting: boolean;
+}
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -159,9 +166,13 @@ function gatewayWebSocketUrl(): string {
   return gatewayUrl.toString();
 }
 
-export function useWebSocket(): void {
+export function useWebSocket(): WebSocketStatus {
   const fetchDashboard = useDashboardStore((state) => state.fetchDashboard);
   const handleGatewayEvent = useDashboardStore((state) => state.handleGatewayEvent);
+  const [status, setStatus] = useState<WebSocketStatus>(() =>
+    import.meta.env.VITE_USE_MOCK === 'true'
+      ? { state: 'mock', failedAttempts: 0, reconnecting: false }
+      : { state: 'connecting', failedAttempts: 0, reconnecting: false });
 
   useEffect(() => {
     let active = true;
@@ -169,6 +180,16 @@ export function useWebSocket(): void {
     let pollTimer: number | undefined;
     let reconnectTimer: number | undefined;
     let reconnectDelay = INITIAL_RECONNECT_MS;
+    let failedAttempts = 0;
+
+    const recordFailure = () => {
+      failedAttempts += 1;
+      setStatus({
+        state: 'disconnected',
+        failedAttempts,
+        reconnecting: failedAttempts >= RECONNECT_FAILURE_THRESHOLD,
+      });
+    };
 
     const startPolling = () => {
       if (pollTimer === undefined) {
@@ -200,6 +221,7 @@ export function useWebSocket(): void {
       try {
         socket = new WebSocket(gatewayWebSocketUrl());
       } catch {
+        recordFailure();
         startPolling();
         scheduleReconnect();
         return;
@@ -208,6 +230,8 @@ export function useWebSocket(): void {
       currentSocket.onopen = () => {
         if (!active || socket !== currentSocket) return;
         reconnectDelay = INITIAL_RECONNECT_MS;
+        failedAttempts = 0;
+        setStatus({ state: 'connected', failedAttempts: 0, reconnecting: false });
         stopPolling();
       };
       currentSocket.onmessage = (message: MessageEvent<unknown>) => {
@@ -218,6 +242,7 @@ export function useWebSocket(): void {
       currentSocket.onerror = () => {
         if (!active || socket !== currentSocket) return;
         socket = null;
+        recordFailure();
         startPolling();
         scheduleReconnect();
         currentSocket.close();
@@ -225,6 +250,7 @@ export function useWebSocket(): void {
       currentSocket.onclose = () => {
         if (!active || socket !== currentSocket) return;
         socket = null;
+        recordFailure();
         startPolling();
         scheduleReconnect();
       };
@@ -247,4 +273,6 @@ export function useWebSocket(): void {
       }
     };
   }, [fetchDashboard, handleGatewayEvent]);
+
+  return status;
 }

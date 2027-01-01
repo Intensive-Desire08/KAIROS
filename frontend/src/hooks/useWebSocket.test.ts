@@ -42,8 +42,8 @@ class FakeWebSocket {
 }
 
 function HookRunner() {
-  useWebSocket();
-  return null;
+  const status = useWebSocket();
+  return status.reconnecting ? createElement('span', null, 'Reconnecting…') : null;
 }
 
 let root: Root | undefined;
@@ -161,9 +161,20 @@ describe('useWebSocket', () => {
     expect(snapshot.sessions.find((session) => session.sessionId === 'new-session')).toMatchObject({
       source: 'new-source',
       target: 'new-target',
+      status: 'active',
+      level: 'green',
     });
     expect(snapshot.sessions.find((session) => session.sessionId === 'sess_20260905_1430_a3f2'))
-      .toMatchObject({ rotationCount: 4, threatScore: 0.92 });
+      .toMatchObject({
+        rotationCount: 4,
+        threatScore: 0.92,
+        level: 'red',
+        attackLabel: 'DOS',
+        threatHistory: [
+          ...(mockDashboardSnapshot.sessions[0]?.threatHistory ?? []),
+          0.92,
+        ],
+      });
     expect(snapshot.actions[0]).toMatchObject({ type: 'rotate_key', status: 'complete' });
     expect(snapshot.events[0]).toMatchObject({ type: 'admin_alert', level: 'red' });
 
@@ -198,9 +209,17 @@ describe('useWebSocket', () => {
     expect(FakeWebSocket.instances).toHaveLength(3);
 
     await act(async () => {
-      vi.advanceTimersByTime(12000);
+      vi.advanceTimersByTime(2000);
     });
     expect(fetchDashboard).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(fetchDashboard).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(fetchDashboard).toHaveBeenCalledTimes(3);
   });
 
   it('does not open a socket in mock mode and continues using mock REST polling', async () => {
@@ -210,8 +229,22 @@ describe('useWebSocket', () => {
     expect(FakeWebSocket.instances).toHaveLength(0);
     expect(fetchDashboard).toHaveBeenCalledTimes(1);
     await act(async () => {
-      vi.advanceTimersByTime(15000);
+      vi.advanceTimersByTime(5000);
     });
     expect(fetchDashboard).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the reconnecting state after five consecutive failed attempts', async () => {
+    await renderHook();
+
+    for (const delay of [1000, 2000, 4000, 8000]) {
+      act(() => FakeWebSocket.instances[FakeWebSocket.instances.length - 1].close());
+      await act(async () => {
+        vi.advanceTimersByTime(delay);
+      });
+    }
+    act(() => FakeWebSocket.instances[FakeWebSocket.instances.length - 1].close());
+
+    expect(document.body.lastElementChild?.textContent).toBe('Reconnecting…');
   });
 });

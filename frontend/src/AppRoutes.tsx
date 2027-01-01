@@ -17,6 +17,7 @@ function RouteEvents() {
   return (
     <Routes>
       <Route path="/" element={<App />} />
+      <Route path="/dashboard" element={<App />} />
       <Route path="/admin/login" element={<AdminLogin />} />
       <Route path="/admin" element={<RequireAuth />} />
       <Route path="*" element={<Navigate to="/" replace />} />

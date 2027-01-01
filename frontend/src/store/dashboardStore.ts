@@ -172,7 +172,13 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
           );
           const updatedSessions = snapshot.sessions.map((session) =>
             session.sessionId === payload.session_id
-              ? { ...session, threatScore: payload.threat_score }
+              ? {
+                ...session,
+                threatScore: payload.threat_score,
+                level: payload.level,
+                attackLabel: payload.attack_label,
+                threatHistory: [...session.threatHistory, payload.threat_score].slice(-60),
+              }
               : session,
           );
           const level = payload.level;
@@ -256,12 +262,17 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
                   sessionId: payload.session_id,
                   source: payload.source,
                   target: payload.target,
+                  createdAt: new Date().toISOString(),
+                  expiresAt: '',
                   status: 'active',
                   duration: 0,
                   rotationCount: 0,
                   keyLifetimeRemaining: 0,
                   keyLifetimeTotal: 0,
                   threatScore: 0,
+                  level: 'green',
+                  attackLabel: null,
+                  threatHistory: [],
                 },
               ],
               topology,
@@ -325,6 +336,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
                   ? {
                     ...session,
                     rotationCount: session.rotationCount + 1,
+                    expiresAt: payload.new_expiry,
                     keyLifetimeRemaining: Number.isNaN(expiry)
                       ? session.keyLifetimeRemaining
                       : Math.max(0, Math.round((expiry - Date.now()) / 1000)),

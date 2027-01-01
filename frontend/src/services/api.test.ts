@@ -126,4 +126,18 @@ describe('gateway API mock handling', () => {
     expect(expired).toHaveBeenCalledOnce();
     window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
   });
+
+  it('shows a friendly retry delay when the gateway returns 429', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    await import('./api');
+    const calls = responseUse.mock.calls;
+    const lastCall = calls[calls.length - 1];
+    const onResponseError = lastCall?.[1];
+    expect(onResponseError).toBeTypeOf('function');
+    if (typeof onResponseError !== 'function') throw new Error('Response error interceptor is missing');
+
+    await expect(onResponseError({
+      response: { status: 429, headers: { 'retry-after': '30' } },
+    })).rejects.toThrow('Too many requests. Please try again in 30 seconds.');
+  });
 });

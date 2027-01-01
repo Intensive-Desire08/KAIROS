@@ -11,6 +11,7 @@ export type ChatIntent =
   | 'THREAT_LEVEL'
   | 'THREAT_HIGHEST'
   | 'SHOW_SESSIONS'
+  | 'SHOW_DEVICES'
   | 'DEVICE_STATUS'
   | 'BLOCKLIST_COUNT'
   | 'BLOCKLIST_SHOW'
@@ -53,7 +54,7 @@ export interface ChatbotAnswer {
 }
 
 const HELP_TEXT = [
-  'You can ask about the threat level, highest-scoring device, active sessions, device status,',
+  'You can ask about the threat level, highest-scoring device, active sessions, registered devices, device status,',
   'blocklist, recent actions, logs by session or time, and system health.',
   'You can also request an IP unblock or key rotation; those actions require a separate CONFIRM reply.',
 ].join(' ');
@@ -107,6 +108,12 @@ const INTENT_KEYWORDS: Record<ChatIntent, readonly IntentKeyword[]> = {
     { phrase: 'list', weight: 1 },
     { phrase: 'active', weight: 1 },
     { phrase: 'open', weight: 1 },
+  ],
+  SHOW_DEVICES: [
+    { phrase: 'show devices', weight: 4 },
+    { phrase: 'list devices', weight: 4 },
+    { phrase: 'registered devices', weight: 4 },
+    { phrase: 'device registry', weight: 4 },
   ],
   DEVICE_STATUS: [
     { phrase: 'device', weight: 2 },
@@ -228,6 +235,7 @@ const INTENT_SUGGESTIONS: Record<Exclude<ChatIntent, 'FALLBACK'>, string> = {
   THREAT_LEVEL: 'threat level',
   THREAT_HIGHEST: 'highest threat device',
   SHOW_SESSIONS: 'active sessions',
+  SHOW_DEVICES: 'registered devices',
   DEVICE_STATUS: 'device status',
   BLOCKLIST_COUNT: 'blocked IP count',
   BLOCKLIST_SHOW: 'show blocklist',
@@ -350,6 +358,11 @@ export function matchIntent(query: string): IntentMatch {
     ])
   ) {
     scores.set('BLOCKLIST_SHOW', (scores.get('BLOCKLIST_SHOW') ?? 0) + 3);
+  }
+  if (
+    /\b(?:show|list|display|view)\s+(?:(?:me|all|registered)\s+)*(?:the\s+)?devices?\b/i.test(normalized)
+  ) {
+    scores.set('SHOW_DEVICES', (scores.get('SHOW_DEVICES') ?? 0) + 4);
   }
   if (isCount) {
     const countTarget = countIntent(normalized);
@@ -512,6 +525,15 @@ export function answerQuery(query: string, data: ChatbotData): ChatbotAnswer {
           ).join('; ')}.`,
       };
     }
+    case 'SHOW_DEVICES':
+      return {
+        intent: match.intent,
+        text: snapshot.devices.length === 0
+          ? 'There are no registered devices.'
+          : `Registered devices (${snapshot.devices.length}): ${snapshot.devices.map((device) =>
+            `${redactSensitiveText(device.id)} (${redactSensitiveText(device.status)})`,
+          ).join('; ')}.`,
+      };
     case 'DEVICE_STATUS': {
       if (match.countRequested) {
         return { intent: match.intent, text: `${snapshot.devices.length} registered devices.` };

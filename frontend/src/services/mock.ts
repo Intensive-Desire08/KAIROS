@@ -30,6 +30,8 @@ const sessionTimes = (remainingSeconds: number, lifetimeSeconds: number) => {
 };
 const primarySessionTimes = sessionTimes(45, 300);
 const secondarySessionTimes = sessionTimes(112, 300);
+const mockLastSeen = (secondsAgo: number) =>
+  new Date(Date.now() - secondsAgo * 1000).toISOString();
 
 export const mockDashboardSummary: DashboardSummaryResponse = {
   status: 'success',
@@ -108,7 +110,8 @@ export const mockDevices: DevicesResponse = {
       device_id: 'drone_001',
       type: 'drone',
       registered_at: '2026-09-05T14:00:00Z',
-      last_seen: '2026-09-05T14:30:15Z',
+      last_seen: mockLastSeen(10),
+      public_key_fingerprint: 'SHA-256: 9d:4f:2c:81',
       active_sessions: 3,
       status: 'online',
       is_blocked: false,
@@ -118,7 +121,8 @@ export const mockDevices: DevicesResponse = {
       device_id: 'bs_002',
       type: 'base_station',
       registered_at: '2026-09-05T14:05:00Z',
-      last_seen: '2026-09-05T14:30:10Z',
+      last_seen: mockLastSeen(35),
+      public_key_fingerprint: 'SHA-256: 3a:72:b1:06',
       active_sessions: 5,
       status: 'online',
       is_blocked: false,
@@ -128,7 +132,8 @@ export const mockDevices: DevicesResponse = {
       device_id: 'laptop_003',
       type: 'laptop',
       registered_at: '2026-09-05T14:10:00Z',
-      last_seen: '2026-09-05T14:29:55Z',
+      last_seen: mockLastSeen(80),
+      public_key_fingerprint: 'SHA-256: c4:18:6e:2b',
       active_sessions: 0,
       status: 'offline',
       is_blocked: false,

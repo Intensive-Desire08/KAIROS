@@ -26,6 +26,8 @@ describe('chatbot intent matcher', () => {
     ['List every connection', 'SHOW_SESSIONS'],
     ['How many channels are open?', 'SHOW_SESSIONS'],
     ['Count connections', 'SHOW_SESSIONS'],
+    ['Show devices', 'SHOW_DEVICES'],
+    ['List registered devices', 'SHOW_DEVICES'],
     ['Status of device drone_001', 'DEVICE_STATUS'],
     ['Which endpoint is offline?', 'DEVICE_STATUS'],
     ['How many devices are online?', 'DEVICE_STATUS'],
@@ -107,6 +109,13 @@ describe('chatbot intent matcher', () => {
       .toContain('Current threat level: RED');
     expect(formatChatbotAnswer(answerQuery('Show active sessions', data).text, 'mock'))
       .toMatch(/^\[MOCK\]/);
+  });
+
+  it('lists devices separately from specific device status queries', () => {
+    const listing = answerQuery('Show devices', data);
+    expect(listing.intent).toBe('SHOW_DEVICES');
+    expect(listing.text).toContain(data.snapshot.devices[0]?.id ?? '');
+    expect(matchIntent('Status of device drone_001').intent).toBe('DEVICE_STATUS');
   });
 
   it('requires a current blocklist entry to start an unblock confirmation', () => {

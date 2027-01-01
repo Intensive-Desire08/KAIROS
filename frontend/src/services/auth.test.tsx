@@ -17,6 +17,8 @@ vi.mock('xterm', () => ({
     writeln(): void {}
   },
 }));
+vi.mock('../components/AdminChatPanel', () => ({ default: () => null }));
+vi.mock('../components/TerminalConsole', () => ({ default: () => null }));
 
 let root: ReturnType<typeof createRoot> | undefined;
 let container: HTMLDivElement | undefined;
@@ -79,6 +81,28 @@ describe('admin authentication', () => {
     await act(async () => {
       clearAuthSession();
       window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+    });
+    expect(container.textContent).toContain('Administrator login');
+    expect(getAuthSession()).toBeNull();
+  });
+
+  it('warns an admin within five minutes of expiry and allows logging in again', async () => {
+    window.history.replaceState({}, '', '/admin');
+    saveAuthSession('expiring-token', 299);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root?.render(<AppRoutes />);
+    });
+
+    expect(container.textContent).toContain('Your session will expire soon. Please save your work.');
+    const loginAgain = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent === 'Log in again');
+    expect(loginAgain).toBeDefined();
+    await act(async () => {
+      loginAgain?.click();
     });
     expect(container.textContent).toContain('Administrator login');
     expect(getAuthSession()).toBeNull();

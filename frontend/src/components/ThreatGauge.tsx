@@ -8,10 +8,10 @@ interface ThreatGaugeProps {
 }
 
 const zones = [
-  { start: 0, end: 0.25, color: '#22c55e' },
-  { start: 0.25, end: 0.5, color: '#facc15' },
-  { start: 0.5, end: 0.75, color: '#fb923c' },
-  { start: 0.75, end: 1, color: '#f43f5e' },
+  { start: 0, end: 0.25, color: '#00FF00' },
+  { start: 0.25, end: 0.5, color: '#FFFF00' },
+  { start: 0.5, end: 0.75, color: '#FFA500' },
+  { start: 0.75, end: 1, color: '#FF0000' },
 ];
 
 function gaugePoint(score: number): { x: number; y: number } {

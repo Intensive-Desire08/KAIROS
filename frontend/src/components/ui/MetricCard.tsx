@@ -2,10 +2,9 @@ import type { MetricCardProps } from '../../types';
 
 export default function MetricCard({ label, value, detail, tone }: MetricCardProps) {
   const border = {
-    cyan: 'border-cyan-500/20 bg-cyan-500/5',
-    amber: 'border-amber-500/20 bg-amber-500/5',
-    emerald: 'border-emerald-500/20 bg-emerald-500/5',
-    purple: 'border-violet-500/20 bg-violet-500/5',
+    normal: 'border-emerald-500/30 bg-emerald-500/5',
+    elevated: 'border-amber-500/30 bg-amber-500/5',
+    critical: 'border-rose-500/30 bg-rose-500/5',
   }[tone];
 
   return (
