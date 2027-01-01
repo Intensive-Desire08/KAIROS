@@ -14,6 +14,11 @@ import ThreatChart from './components/ThreatChart';
 import ThreatHeatMap from './components/ThreatHeatMap';
 import ThreatPosture from './components/ThreatPosture';
 import TopologyPanel from './components/TopologyPanel';
+import DashboardEffects from './components/DashboardEffects';
+
+interface AppProps {
+  dashboardEffects?: boolean;
+}
 
 type HealthTone = 'green' | 'yellow' | 'red';
 
@@ -44,7 +49,7 @@ function HealthIndicator({
   );
 }
 
-function App() {
+function App({ dashboardEffects = false }: AppProps) {
   const { snapshot, error, dataMode, offline } = useDashboardStore();
   const tickKeyLifetimes = useDashboardStore((state) => state.tickKeyLifetimes);
   const websocket = useWebSocket();
@@ -91,9 +96,10 @@ function App() {
   }, [tickKeyLifetimes]);
 
   return (
-    <div className="min-h-screen bg-slate-950 bg-[radial-gradient(circle_at_top,_rgba(14,116,144,0.18),transparent_42%)] text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur supports-[backdrop-filter]:bg-slate-950/60">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-4">
+    <div className="kairos-dashboard min-h-screen bg-slate-950 text-slate-100">
+      {dashboardEffects ? <DashboardEffects /> : null}
+      <header className="border-b border-slate-800 bg-slate-950">
+        <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-4 px-6 py-4">
           <div>
             <p className="text-[0.68rem] uppercase tracking-[0.32em] text-cyan-300">KAIROS</p>
             <h1 className="text-xl font-semibold text-slate-50">Security Operations Center</h1>
@@ -111,33 +117,41 @@ function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
+      <main className="mx-auto max-w-screen-2xl space-y-6 px-6 py-6">
         {websocket.reconnecting ? (
           <div
             role="status"
-            className="border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+            className="warning-banner border border-amber-500/40 px-4 py-3 text-sm text-amber-200"
           >
             Reconnecting…
           </div>
         ) : null}
 
-        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <MetricCards snapshot={snapshot} />
-        </section>
-
         {error ? (
-          <div className="border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <div className="warning-banner border border-amber-500/30 px-4 py-3 text-sm text-amber-200">
             {error}
           </div>
         ) : null}
 
+        <section className="w-full">
+          <TopologyPanel
+            topology={snapshot.topology}
+            connections={snapshot.connections}
+            devices={snapshot.devices}
+          />
+        </section>
+
+        <section className="summary-strip grid grid-cols-2 md:grid-cols-4">
+          <MetricCards snapshot={snapshot} />
+        </section>
+
         <section className="grid gap-6 xl:grid-cols-[1.7fr_1fr]">
           <ThreatChart threatHistory={snapshot.threatHistory} />
-          <ThreatPosture snapshot={snapshot} threatLevel={snapshot.summary.system_level} />
+          <ThreatGauge score={snapshot.summary.max_threat_score} level={snapshot.summary.system_level} />
         </section>
 
         <section className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
-          <ThreatGauge score={snapshot.summary.max_threat_score} level={snapshot.summary.system_level} />
+          <ThreatPosture snapshot={snapshot} threatLevel={snapshot.summary.system_level} />
           <AttackLabelPie
             threatsByLabel={snapshot.summary.threats_by_label}
             totalThreats={snapshot.summary.total_threats}
@@ -154,12 +168,8 @@ function App() {
           <ActionsPanel actions={snapshot.actions} />
         </section>
 
-        <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+        <section className="space-y-6">
           <SessionTable sessions={snapshot.sessions} devices={snapshot.devices} />
-          <TopologyPanel topology={snapshot.topology} connections={snapshot.connections} />
-        </section>
-
-        <section>
           <DeviceHealth devices={snapshot.devices} sessions={snapshot.sessions} />
         </section>
       </main>

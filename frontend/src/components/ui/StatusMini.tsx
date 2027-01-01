@@ -9,9 +9,11 @@ export default function StatusMini({ label, value, tone }: StatusMiniProps) {
   }[tone];
 
   return (
-    <div className={`rounded-xl border p-3 ${classes}`}>
+    <div className={`rounded-xl border p-3 ${classes} ${tone === 'warning' ? 'status-mini-warning' : ''}`}>
       <div className="text-[11px] uppercase tracking-[0.2em] opacity-80">{label}</div>
-      <div className="mt-2 text-sm font-medium">{value}</div>
+      <div className="mt-2 text-sm font-medium">
+        {value.charAt(0).toUpperCase()}{value.slice(1)}
+      </div>
     </div>
   );
 }

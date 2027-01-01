@@ -3,7 +3,14 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AppRoutes from './AppRoutes';
 
-vi.mock('./App', () => ({ default: () => 'Public dashboard' }));
+vi.mock('./App', () => ({
+  default: ({ dashboardEffects }: { dashboardEffects?: boolean }) => (
+    <>
+      Public dashboard
+      {dashboardEffects ? <canvas className="dashboard-airspace-canvas" /> : null}
+    </>
+  ),
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -30,5 +37,10 @@ describe.each(['/', '/dashboard'])('public dashboard route %s', (path) => {
     });
 
     expect(container.textContent).toBe('Public dashboard');
+    if (path === '/dashboard') {
+      expect(container.querySelector('.dashboard-airspace-canvas')).not.toBeNull();
+    } else {
+      expect(container.querySelector('.dashboard-airspace-canvas')).toBeNull();
+    }
   });
 });

@@ -29,6 +29,7 @@ import {
   type ReportTimeRange,
   type ReportingData,
 } from '../reporting';
+import { getThemeColor } from './topologyGraph';
 import Panel from './ui/Panel';
 
 type Confirmation =
@@ -115,9 +116,9 @@ export default function TerminalConsole() {
       rows: 14,
       scrollback: 1000,
       theme: {
-        foreground: '#00ff00',
-        background: '#0c0c0c',
-        cursor: '#00ff00',
+        foreground: getThemeColor('--kairos-green'),
+        background: getThemeColor('--kairos-background'),
+        cursor: getThemeColor('--kairos-green'),
       },
     });
     terminal.current = instance;
@@ -347,7 +348,7 @@ export default function TerminalConsole() {
     <Panel title="Admin terminal" subtitle="Button-driven controls · output only">
       <div
         aria-label="Admin terminal output"
-        className="h-[290px] overflow-hidden border border-slate-700 bg-[#0c0c0c] p-2"
+        className="h-[290px] overflow-hidden border border-slate-700 bg-terminal-background p-2"
         ref={terminalElement}
       />
       <div aria-live="polite" className="sr-only" role="log">

@@ -5,6 +5,26 @@ export const MAX_TOPOLOGY_EDGES = 100;
 export const LOW_FPS_THRESHOLD = 20;
 export const LOW_FPS_DURATION_MS = 3000;
 
+type ThemeColorToken =
+  | '--kairos-background'
+  | '--kairos-panel'
+  | '--kairos-border'
+  | '--kairos-text'
+  | '--kairos-green'
+  | '--kairos-yellow'
+  | '--kairos-orange'
+  | '--kairos-red'
+  | '--kairos-unknown';
+
+export function getThemeColor(token: ThemeColorToken): string {
+  if (typeof document === 'undefined') return `var(${token})`;
+  const dashboard = document.querySelector<HTMLElement>('.kairos-dashboard');
+  const value = getComputedStyle(dashboard ?? document.documentElement)
+    .getPropertyValue(token)
+    .trim();
+  return value ? `rgb(${value})` : `var(${token})`;
+}
+
 export function limitTopologyData(nodes: TopologyNode[], edges: TopologyEdge[]) {
   const limitedNodes = nodes.slice(0, MAX_TOPOLOGY_NODES);
   const nodeIds = new Set(limitedNodes.map((node) => node.id));
@@ -17,15 +37,19 @@ export function limitTopologyData(nodes: TopologyNode[], edges: TopologyEdge[]) 
 
 export function getNodeStatusColor(status: string): string {
   const normalizedStatus = status.toLowerCase();
-  if (['blocked', 'offline', 'unhealthy'].includes(normalizedStatus)) return '#ef4444';
-  if (['elevated', 'degraded', 'suspicious', 'warning'].includes(normalizedStatus)) return '#f59e0b';
-  return '#22c55e';
+  if (normalizedStatus === 'offline') return getThemeColor('--kairos-unknown');
+  if (['blocked', 'unhealthy'].includes(normalizedStatus)) return getThemeColor('--kairos-red');
+  if (['elevated', 'degraded', 'suspicious', 'warning'].includes(normalizedStatus)) {
+    return getThemeColor('--kairos-yellow');
+  }
+  return getThemeColor('--kairos-green');
 }
 
 export function getThreatColor(score: number): string {
-  if (score >= 0.7) return '#ef4444';
-  if (score >= 0.35) return '#f59e0b';
-  return '#22c55e';
+  if (score >= 0.75) return getThemeColor('--kairos-red');
+  if (score >= 0.5) return getThemeColor('--kairos-orange');
+  if (score >= 0.25) return getThemeColor('--kairos-yellow');
+  return getThemeColor('--kairos-green');
 }
 
 export function getThreatWidth(score: number): number {

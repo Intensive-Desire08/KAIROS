@@ -8,38 +8,40 @@ interface SecurityLevelBadgeProps {
 const badgeDetails: Record<ThreatLevel, { label: string; color: string; pulse: number | null }> = {
   green: {
     label: 'SECURE',
-    color: '#00FF00',
+    color: 'rgb(var(--kairos-green))',
     pulse: null,
   },
   yellow: {
     label: 'MONITORING',
-    color: '#FFFF00',
+    color: 'rgb(var(--kairos-yellow))',
     pulse: 1,
   },
   orange: {
     label: 'THREAT DETECTED',
-    color: '#FFA500',
+    color: 'rgb(var(--kairos-orange))',
     pulse: 0.5,
   },
   red: {
     label: 'CRITICAL',
-    color: '#FF0000',
+    color: 'rgb(var(--kairos-red))',
     pulse: 0.25,
   },
 };
 
 export default function SecurityLevelBadge({ level }: SecurityLevelBadgeProps) {
   const details = badgeDetails[level];
+  const formattedLevel = `${level.charAt(0).toUpperCase()}${level.slice(1)}`;
+  const formattedLabel = details.label.toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   return (
     <motion.div
       role="status"
-      aria-label={`Security level ${level}: ${details.label}`}
+      aria-label={`Security level ${formattedLevel}: ${formattedLabel}`}
       className="rounded-full border px-3 py-1 text-xs font-medium"
       style={{
         borderColor: details.color,
         backgroundColor: details.color,
-        color: '#020617',
+        color: 'rgb(var(--kairos-background))',
       }}
       animate={details.pulse === null
         ? { opacity: 1, scale: 1 }
@@ -48,7 +50,7 @@ export default function SecurityLevelBadge({ level }: SecurityLevelBadgeProps) {
         ? undefined
         : { duration: details.pulse, repeat: Infinity, ease: 'easeInOut' }}
     >
-      {level.toUpperCase()} · {details.label}
+      {formattedLevel} · {formattedLabel}
     </motion.div>
   );
 }

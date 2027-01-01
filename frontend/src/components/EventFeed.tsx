@@ -29,7 +29,7 @@ export default function EventFeed({ events, mock }: EventFeedComponentProps) {
               <div className="mb-2 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${healthColors[event.level]}`}>
-                    {event.level}
+                    {event.level.charAt(0).toUpperCase()}{event.level.slice(1)}
                   </span>
                   <span className="text-sm font-medium text-slate-100">{event.type}</span>
                 </div>

@@ -8,10 +8,10 @@ interface AttackLabelPieProps {
 }
 
 const attackColors: Record<string, string> = {
-  DOS: '#ff6b6b',
-  BRUTE_FORCE: '#ffa94d',
-  PORT_SCAN: '#ffd93d',
-  none: '#64748b',
+  DOS: 'rgb(var(--kairos-attack-dos))',
+  BRUTE_FORCE: 'rgb(var(--kairos-attack-brute-force))',
+  PORT_SCAN: 'rgb(var(--kairos-attack-port-scan))',
+  none: 'rgb(var(--kairos-unknown))',
 };
 
 export default function AttackLabelPie({ threatsByLabel, totalThreats }: AttackLabelPieProps) {
@@ -42,7 +42,15 @@ export default function AttackLabelPie({ threatsByLabel, totalThreats }: AttackL
               <Cell key={entry.name} fill={attackColors[entry.name]} />
             ))}
           </Pie>
-          <Tooltip />
+          <Tooltip
+            contentStyle={{
+              background: 'rgb(var(--kairos-panel))',
+              border: '1px solid rgb(var(--kairos-border))',
+              borderRadius: 2,
+              fontFamily: 'Source Sans 3, sans-serif',
+            }}
+            labelStyle={{ color: 'rgb(var(--kairos-text))', fontFamily: 'Source Sans 3, sans-serif' }}
+          />
         </PieChart>
         <ul className="grid w-full grid-cols-2 gap-2 text-[11px] text-slate-300">
           {chartData.map((entry) => (

@@ -4,6 +4,7 @@ import type {
   DeviceHealthPanelProps,
   SessionEntry,
 } from '../types';
+import { getDeviceRegistryStatus } from '../utils/deviceRegistryStatus';
 import Panel from './ui/Panel';
 
 const columns = [
@@ -23,11 +24,6 @@ function lastSeenTimestamp(value: string): number | null {
   return Number.isNaN(timestamp) ? null : timestamp;
 }
 
-function isStale(device: DeviceHealthEntry, now: number): boolean {
-  const timestamp = lastSeenTimestamp(device.lastSeen);
-  return timestamp !== null && now - timestamp > 60_000;
-}
-
 function relativeLastSeen(value: string, now: number): string {
   const timestamp = lastSeenTimestamp(value);
   if (timestamp === null) return 'Unknown';
@@ -41,14 +37,6 @@ function relativeLastSeen(value: string, now: number): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
-function deviceStatus(device: DeviceHealthEntry, now: number): string {
-  const status = device.status.toLowerCase();
-  if (device.isBlocked || status === 'blocked') return 'Blocked';
-  if (status === 'offline' || isStale(device, now)) return 'Offline';
-  if (status === 'online') return 'Online';
-  return device.status;
-}
-
 function sortValue(device: DeviceHealthEntry, key: DeviceSortKey, now: number): number | string {
   switch (key) {
     case 'id':
@@ -60,7 +48,7 @@ function sortValue(device: DeviceHealthEntry, key: DeviceSortKey, now: number): 
     case 'activeSessions':
       return device.activeSessions;
     case 'status':
-      return deviceStatus(device, now);
+      return getDeviceRegistryStatus(device, now);
     case 'rateLimit':
       return device.rateLimit;
   }
@@ -116,7 +104,7 @@ function DeviceDetails({
           </div>
           <div>
             <dt className="text-xs uppercase text-slate-500">Status</dt>
-            <dd className="mt-1 text-sm text-slate-200">{deviceStatus(device, now)}</dd>
+            <dd className="mt-1 text-sm text-slate-200">{getDeviceRegistryStatus(device, now)}</dd>
           </div>
           <div>
             <dt className="text-xs uppercase text-slate-500">Last seen</dt>
@@ -194,7 +182,7 @@ export default function DeviceHealth({ devices, sessions }: DeviceHealthPanelPro
   return (
     <Panel title="Device registry" subtitle="Cryptographic endpoints">
       <div className="overflow-x-auto rounded-2xl border border-slate-800">
-        <table className="min-w-[850px] divide-y divide-slate-800 text-left text-sm">
+        <table className="w-full min-w-[850px] divide-y divide-slate-800 text-left text-sm">
           <thead className="bg-slate-950/80 text-slate-300">
             <tr>
               {columns.map((column) => (
@@ -220,16 +208,16 @@ export default function DeviceHealth({ devices, sessions }: DeviceHealthPanelPro
           </thead>
           <tbody className="divide-y divide-slate-800 bg-slate-900/60">
             {sortedDevices.map((device) => {
-              const status = deviceStatus(device, now);
+              const status = getDeviceRegistryStatus(device, now);
               const rowTone = status === 'Blocked'
                 ? 'bg-rose-500/10 hover:bg-rose-500/15'
                 : status === 'Offline'
-                  ? 'bg-slate-800/70 text-slate-400 hover:bg-slate-800'
+                  ? 'bg-terminal-unknown/10 text-terminal-unknown hover:bg-terminal-unknown/20'
                   : 'hover:bg-slate-800/60';
               const statusTone = status === 'Blocked'
                 ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
                 : status === 'Offline'
-                  ? 'border-slate-600 bg-slate-700 text-slate-300'
+                  ? 'border-terminal-unknown/40 bg-terminal-unknown/10 text-terminal-unknown'
                   : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300';
 
               return (

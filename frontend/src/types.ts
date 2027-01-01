@@ -353,6 +353,7 @@ export interface SessionTableProps {
 export interface TopologyPanelProps {
   topology: DashboardSnapshot['topology'];
   connections: DashboardSnapshot['connections'];
+  devices: DashboardSnapshot['devices'];
 }
 
 export interface DeviceHealthPanelProps {

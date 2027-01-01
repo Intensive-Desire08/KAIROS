@@ -25,7 +25,7 @@ describe('dashboard panels', () => {
       <ThreatGauge score={mockDashboardSnapshot.summary.max_threat_score} level="red" />,
     );
 
-    expect(markup).toContain('Threat score 0.89, red security level');
+    expect(markup).toContain('Threat score 0.89, Red security level');
     expect(markup).toContain('0.89');
     expect(mockDashboardSnapshot.summary.system_level).toBe('red');
   });
@@ -33,8 +33,8 @@ describe('dashboard panels', () => {
   it('renders an animated security badge for the supplied threat level', () => {
     const markup = renderToStaticMarkup(<SecurityLevelBadge level="orange" />);
 
-    expect(markup).toContain('Security level orange: THREAT DETECTED');
-    expect(markup).toContain('ORANGE · THREAT DETECTED');
+    expect(markup).toContain('Security level Orange: Threat Detected');
+    expect(markup).toContain('Orange · Threat Detected');
   });
 
   it('renders all attack-label categories in the pie panel', () => {
@@ -103,7 +103,7 @@ describe('dashboard panels', () => {
     );
 
     expect(markup).toContain('width:89%');
-    expect(markup).toContain('unavailable');
+    expect(markup).toContain('Unavailable');
     expect(markup).not.toContain('operational');
     expect(markup).not.toContain('connected');
   });

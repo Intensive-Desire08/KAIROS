@@ -27,20 +27,20 @@ export default function KeyLifetimeCounter({ sessions }: KeyLifetimeCounterProps
           aria-label={`Key lifetime remaining ${remaining} seconds`}
           className="h-36 w-36"
         >
-          <circle cx="50" cy="50" r="42" fill="none" stroke="#1e293b" strokeWidth="8" />
+          <circle cx="50" cy="50" r="42" fill="none" stroke="rgb(var(--kairos-border))" strokeWidth="8" />
           <circle
             cx="50"
             cy="50"
             r="42"
             fill="none"
-            stroke="#22d3ee"
+            stroke="rgb(var(--kairos-green))"
             strokeWidth="8"
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={circumference * (1 - progress)}
             transform="rotate(-90 50 50)"
           />
-          <text x="50" y="55" textAnchor="middle" fill="#f8fafc" fontSize="19" fontWeight="600">
+          <text x="50" y="55" textAnchor="middle" fill="rgb(var(--kairos-green))" fontSize="19" fontWeight="600">
             {remaining}s
           </text>
         </svg>

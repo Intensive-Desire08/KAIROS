@@ -16,8 +16,8 @@ const levelOrder: Record<ThreatLevel, number> = {
 
 const levelColors: Record<ThreatLevel, string> = {
   green: 'bg-emerald-500/10',
-  yellow: 'bg-amber-500/10',
-  orange: 'bg-orange-500/10',
+  yellow: 'border-l-4 border-amber-500/70 bg-white',
+  orange: 'border-l-4 border-orange-500/70 bg-white',
   red: 'bg-rose-500/10',
 };
 
@@ -239,8 +239,8 @@ export default function SessionTable({ sessions, devices }: SessionTableProps) {
 
   return (
     <Panel title="Session matrix" subtitle="Protected channels">
-      <div className="overflow-x-auto rounded-2xl border border-slate-800">
-        <table className="min-w-[1100px] divide-y divide-slate-800 text-left text-sm">
+      <div className="w-full overflow-x-auto rounded-2xl border border-slate-800">
+        <table className="w-full min-w-[1100px] divide-y divide-slate-800 text-left text-sm">
           <thead className="bg-slate-950/80 text-slate-300">
             <tr>
               {columns.map((column) => (
@@ -293,7 +293,7 @@ export default function SessionTable({ sessions, devices }: SessionTableProps) {
                   <td className="px-3 py-3 tabular-nums text-slate-200">{session.threatScore.toFixed(2)}</td>
                   <td className="px-3 py-3">
                     <span className={`rounded-full border px-2 py-0.5 text-[10px] uppercase ${levelBadgeColors[session.level]}`}>
-                      {session.level}
+                      {session.level.charAt(0).toUpperCase()}{session.level.slice(1)}
                     </span>
                   </td>
                   <td className="px-3 py-3 text-slate-300">{session.attackLabel ?? '—'}</td>
@@ -325,7 +325,9 @@ export default function SessionTable({ sessions, devices }: SessionTableProps) {
                         ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
                         : sessionStatus(session) === 'Active'
                           ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-                          : 'border-slate-600 bg-slate-800 text-slate-300'
+                          : sessionStatus(session) === 'Expired'
+                            ? 'border-terminal-unknown/40 bg-terminal-unknown/10 text-terminal-unknown'
+                            : 'border-slate-600 bg-slate-800 text-slate-300'
                     }`}>
                       {sessionStatus(session)}
                     </span>

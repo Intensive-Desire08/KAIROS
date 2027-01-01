@@ -9,7 +9,7 @@ function heatColor(score: number): string {
   if (score >= 0.75) return 'bg-rose-500/90';
   if (score >= 0.5) return 'bg-orange-400/90';
   if (score >= 0.25) return 'bg-amber-300/90';
-  return 'bg-cyan-500/70';
+  return 'bg-terminal-blue/70';
 }
 
 export default function ThreatHeatMap({ points }: ThreatHeatMapProps) {
@@ -34,10 +34,10 @@ export default function ThreatHeatMap({ points }: ThreatHeatMapProps) {
         </div>
       )}
       <div className="mt-4 flex justify-end gap-3 text-[10px] text-slate-400">
-        <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-cyan-500" />low</span>
-        <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-300" />elevated</span>
-        <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-orange-400" />high</span>
-        <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-rose-500" />critical</span>
+        <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-terminal-blue" />low</span>
+        <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-300" />Elevated</span>
+        <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-orange-400" />High</span>
+        <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-rose-500" />Critical</span>
       </div>
     </Panel>
   );

@@ -1,4 +1,6 @@
 @import 'xterm/css/xterm.css';
+@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,23 +8,385 @@
 
 :root {
   color-scheme: dark;
-  font-family: Inter, 'Segoe UI', sans-serif;
-  background-color: #020817;
-  color: #e2e8f0;
+  --kairos-background: 12 12 12;
+  --kairos-panel: 17 17 17;
+  --kairos-border: 26 61 26;
+  --kairos-border-strong: 36 85 36;
+  --kairos-text: 0 255 0;
+  --kairos-primary: 0 255 0;
+  --kairos-green: 0 255 0;
+  --kairos-blue: 0 136 255;
+  --kairos-muted: 128 176 128;
+  --kairos-yellow: 255 255 0;
+  --kairos-orange: 255 165 0;
+  --kairos-red: 255 0 0;
+  --kairos-unknown: 108 117 125;
+  --kairos-attack-dos: 255 107 107;
+  --kairos-attack-brute-force: 255 169 77;
+  --kairos-attack-port-scan: 255 217 61;
+  font-family: 'Fira Code', monospace;
+  background-color: rgb(var(--kairos-background));
+  color: rgb(var(--kairos-green));
 }
 
 html, body, #root {
   margin: 0;
   min-height: 100%;
   min-width: 100%;
-  background: #020817;
+  background: rgb(var(--kairos-background));
 }
 
 body {
   min-height: 100vh;
-  background:
-    radial-gradient(circle at top, rgba(14, 165, 233, 0.14), transparent 28%),
-    linear-gradient(180deg, #020817 0%, #020817 100%);
+  background: rgb(var(--kairos-background));
+}
+
+button, input, select, textarea, svg text {
+  font-family: 'Fira Code', monospace;
+}
+
+:not(svg):not(svg *) {
+  border-radius: 2px;
+}
+
+.float-tooltip-kap {
+  border: 1px solid rgb(var(--kairos-border)) !important;
+  border-radius: 2px !important;
+  background: rgb(var(--kairos-panel)) !important;
+  color: rgb(var(--kairos-green)) !important;
+  font: 14px 'Fira Code', monospace !important;
+  box-shadow: none !important;
+}
+
+.kairos-dashboard {
+  --kairos-background: 243 246 248;
+  --kairos-panel: 255 255 255;
+  --kairos-border: 213 222 229;
+  --kairos-border-strong: 190 202 211;
+  --kairos-text: 20 35 47;
+  --kairos-primary: 31 79 216;
+  --kairos-green: 22 121 76;
+  --kairos-muted: 82 100 115;
+  --kairos-yellow: 148 98 0;
+  --kairos-orange: 184 74 0;
+  --kairos-red: 198 40 40;
+  --kairos-blue: 31 79 216;
+  color-scheme: light;
+  position: relative;
+  isolation: isolate;
+  font-size: 15px;
+  line-height: 1.45;
+  color: rgb(var(--kairos-text));
+  background: rgb(var(--kairos-background));
+  font-family: 'Source Sans 3', sans-serif;
+}
+
+.kairos-dashboard > :not(.dashboard-airspace-canvas):not(.dashboard-drone-cursor) {
+  position: relative;
+  z-index: 1;
+}
+
+.kairos-dashboard :is(h1, h2, h3) {
+  line-height: 1.15;
+}
+
+.kairos-dashboard h1 {
+  font-size: 1.75rem;
+}
+
+.kairos-dashboard h2,
+.kairos-dashboard .kairos-panel h2 {
+  font-size: 1.25rem;
+}
+
+.kairos-dashboard h3 {
+  font-size: 1.125rem;
+}
+
+.kairos-dashboard :is(button, input, select, textarea) {
+  font-family: 'Source Sans 3', sans-serif;
+}
+
+.kairos-dashboard .font-mono {
+  font-family: 'Source Sans 3', sans-serif;
+}
+
+.kairos-dashboard :is(h1, h2, h3, .aviation-number, .text-3xl, .text-4xl) {
+  font-family: 'Barlow Semi Condensed', sans-serif;
+}
+
+.kairos-dashboard svg text {
+  font-family: 'Source Sans 3', sans-serif;
+}
+
+.kairos-dashboard .uppercase {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.kairos-dashboard [aria-label^='Security level'] {
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+.kairos-dashboard .text-xs,
+.kairos-dashboard [class~='text-[10px]'],
+.kairos-dashboard [class~='text-[11px]'],
+.kairos-dashboard [class~='text-[0.68rem]'] {
+  font-size: 13px !important;
+  line-height: 1.35;
+}
+
+.kairos-dashboard [class~='text-slate-50'],
+.kairos-dashboard [class~='text-slate-100'],
+.kairos-dashboard [class~='text-slate-200'] {
+  color: rgb(var(--kairos-text)) !important;
+}
+
+.kairos-dashboard [class~='text-slate-300'],
+.kairos-dashboard [class~='text-slate-400'],
+.kairos-dashboard [class~='text-slate-500'],
+.kairos-dashboard [class~='text-slate-600'] {
+  color: rgb(var(--kairos-muted)) !important;
+}
+
+.kairos-dashboard [class~='text-cyan-200'],
+.kairos-dashboard [class~='text-cyan-300'],
+.kairos-dashboard [class~='text-sky-300'] {
+  color: rgb(var(--kairos-primary)) !important;
+}
+
+.kairos-dashboard [class~='text-emerald-200'],
+.kairos-dashboard [class~='text-emerald-300'],
+.kairos-dashboard [class~='text-emerald-400'] {
+  color: rgb(var(--kairos-green)) !important;
+}
+
+.kairos-dashboard [class~='text-amber-200'],
+.kairos-dashboard [class~='text-amber-300'] {
+  color: rgb(var(--kairos-yellow)) !important;
+}
+
+.kairos-dashboard [class~='text-orange-200'],
+.kairos-dashboard [class~='text-orange-300'] {
+  color: rgb(var(--kairos-orange)) !important;
+}
+
+.kairos-dashboard [class~='text-rose-200'],
+.kairos-dashboard [class~='text-rose-300'],
+.kairos-dashboard [class~='text-red-300'] {
+  color: rgb(var(--kairos-red)) !important;
+}
+
+.kairos-dashboard [class~='bg-slate-950'],
+.kairos-dashboard [class~='bg-slate-950/80'],
+.kairos-dashboard [class~='bg-slate-900'],
+.kairos-dashboard [class~='bg-slate-900/60'],
+.kairos-dashboard [class~='bg-slate-900/80'],
+.kairos-dashboard [class~='bg-slate-800'],
+.kairos-dashboard [class~='bg-slate-800/60'],
+.kairos-dashboard [class~='bg-slate-800/70'],
+.kairos-dashboard [class~='bg-slate-700'] {
+  background-color: rgb(var(--kairos-panel) / 0.84) !important;
+}
+
+.kairos-dashboard [class~='border-slate-700'],
+.kairos-dashboard [class~='border-slate-800'],
+.kairos-dashboard [class~='divide-slate-800'] {
+  border-color: rgb(var(--kairos-border)) !important;
+}
+
+.kairos-dashboard [class~='hover:bg-slate-800/60']:hover,
+.kairos-dashboard [class~='hover:bg-slate-800/70']:hover {
+  background-color: rgb(var(--kairos-background)) !important;
+}
+
+.kairos-dashboard [class~='hover:text-white']:hover {
+  color: rgb(var(--kairos-primary)) !important;
+}
+
+.kairos-dashboard [class~='bg-amber-500/10'],
+.kairos-dashboard [class~='bg-amber-500/15'] {
+  background-color: rgb(var(--kairos-panel)) !important;
+  border-left: 3px solid rgb(var(--kairos-yellow));
+}
+
+.kairos-dashboard .warning-banner,
+.kairos-dashboard .status-mini-warning {
+  background-color: rgb(var(--kairos-panel)) !important;
+  border-left: 4px solid rgb(var(--kairos-yellow)) !important;
+}
+
+.kairos-dashboard .status-mini-warning {
+  border-left-width: 3px !important;
+}
+
+.dashboard-airspace-canvas {
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+
+.dashboard-drone-cursor {
+  position: fixed;
+  z-index: 9999;
+  top: 0;
+  left: 0;
+  width: 40px;
+  height: 40px;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.dashboard-drone-cursor svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  will-change: transform;
+}
+
+.dashboard-drone-cursor::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 48px;
+  height: 48px;
+  border: 1.5px solid rgb(var(--kairos-primary));
+  border-radius: 50%;
+  content: '';
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.84);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.dashboard-drone-cursor.is-targeting::after {
+  opacity: 0.75;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.drone-click-point {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 3px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #14232F;
+  transform: translate(-50%, -50%);
+}
+
+.dashboard-effects-enabled.dashboard-effects-cursor-ready,
+.dashboard-effects-enabled.dashboard-effects-cursor-ready * {
+  cursor: none !important;
+}
+
+.dashboard-effects-enabled.dashboard-effects-cursor-ready :is(input, textarea, [contenteditable='true']) {
+  cursor: text !important;
+}
+
+.dashboard-drone-cursor svg {
+  filter: drop-shadow(0 1px 2px rgb(255 255 255 / 90%));
+}
+
+.dashboard-effects-enabled .drone-rotor {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: drone-rotor-spin 450ms linear infinite;
+}
+
+.dashboard-effects-paused .drone-rotor {
+  animation-play-state: paused;
+}
+
+@keyframes drone-rotor-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.kairos-dashboard .kairos-panel {
+  border: 0;
+  border-top: 1px solid rgb(var(--kairos-border));
+  border-radius: 0;
+  background: transparent;
+  background-color: rgb(var(--kairos-panel) / 0.84) !important;
+  box-shadow: none;
+  padding: 20px;
+}
+
+.kairos-dashboard .kairos-panel > div:first-child {
+  margin-bottom: 1rem;
+}
+
+.kairos-dashboard .summary-strip {
+  gap: 0;
+  border-top: 1px solid rgb(var(--kairos-border));
+  border-bottom: 1px solid rgb(var(--kairos-border));
+  background: rgb(var(--kairos-panel) / 0.84);
+}
+
+.kairos-dashboard .summary-metric {
+  border-right: 1px solid rgb(var(--kairos-border));
+  border-bottom: 1px solid rgb(var(--kairos-border));
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0.65rem 1rem;
+}
+
+.kairos-dashboard .summary-metric:nth-child(2n) {
+  border-right: 0;
+}
+
+.kairos-dashboard .summary-metric:nth-child(n + 3) {
+  border-bottom: 0;
+}
+
+.kairos-dashboard .summary-metric .aviation-number {
+  color: rgb(var(--kairos-primary));
+  font-size: 1.8rem;
+  line-height: 1.1;
+}
+
+.kairos-dashboard .topology-plot {
+  background-color: rgb(var(--kairos-panel) / 0.84);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cpath d='M48 0H0V48' fill='none' stroke='%23D5DEE5' stroke-width='1'/%3E%3C/svg%3E");
+  background-size: 48px 48px;
+}
+
+.kairos-dashboard .float-tooltip-kap {
+  border-color: rgb(var(--kairos-border)) !important;
+  background: rgb(var(--kairos-panel)) !important;
+  color: rgb(var(--kairos-text)) !important;
+  font: 14px 'Source Sans 3', sans-serif !important;
+}
+
+.kairos-dashboard .fixed.inset-0 {
+  background: rgb(var(--kairos-text) / 0.45);
+}
+
+.kairos-dashboard table {
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .kairos-dashboard .summary-metric:nth-child(2n) {
+    border-right: 1px solid rgb(var(--kairos-border));
+  }
+
+  .kairos-dashboard .summary-metric {
+    border-bottom: 0;
+  }
+
+  .kairos-dashboard .summary-metric:last-child {
+    border-right: 0;
+  }
 }
 
 * {
@@ -30,15 +394,14 @@ body {
 }
 
 ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.7);
+  background: rgb(var(--kairos-background));
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.7);
-  border-radius: 9999px;
+  background: rgb(var(--kairos-border-strong));
 }
